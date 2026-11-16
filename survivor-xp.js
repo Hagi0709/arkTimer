@@ -1,7 +1,7 @@
 (() => {
  'use strict';
  const data=window.ARKSurvivorXPData,$=id=>document.getElementById(id);
- const maximum=data.cumulativeXP.length;
+ const maximum=data.cumulativeXP.length,knownMaximum=data.knownMaximum;
  const format=value=>new Intl.NumberFormat('ja-JP',{maximumFractionDigits:0}).format(value);
  function boundedLevel(value){
   if(!Number.isFinite(value))throw Error('レベルは0〜'+maximum+'の整数で入力してください。');
@@ -12,10 +12,10 @@
   for(const value of [start,target])if(!Number.isInteger(value))throw Error('レベルは0〜'+maximum+'の整数で入力してください。');
   if(target<start)throw Error('目標レベルは開始レベル以上で入力してください。');
   const xpAt=level=>level===0?0:data.cumulativeXP[level-1],startXP=xpAt(start),targetXP=xpAt(target),rows=[];
-  for(let level=start+1;level<=target;level++)rows.push({level,xp:xpAt(level)-xpAt(level-1),total:xpAt(level)-startXP});
-  return{start,target,startXP,targetXP,needed:targetXP-startXP,rows};
+  for(let level=start+1;level<=target;level++)rows.push({level,xp:xpAt(level)-xpAt(level-1),total:xpAt(level)-startXP,estimated:level>knownMaximum});
+  return{start,target,startXP,targetXP,needed:targetXP-startXP,rows,estimated:target>knownMaximum};
  }
- window.ARKSurvivorXP=Object.freeze({calculate,maximum});
+ window.ARKSurvivorXP=Object.freeze({calculate,maximum,knownMaximum});
  const form=$('survivorXpForm');if(!form)return;
  const start=$('survivorXpStart'),target=$('survivorXpTarget');
  for(const input of [start,target]){input.min='0';input.max=String(maximum)}
@@ -34,12 +34,16 @@
   chartResult=result;chart.replaceChildren();
   const width=Math.max(240,Math.round(chart.clientWidth||600)),height=width<460?230:285;chartWidth=width;
   chart.setAttribute('viewBox','0 0 '+width+' '+height);chart.setAttribute('width',width);chart.setAttribute('height',height);
-  const left=42,right=width-14,top=24,bottom=height-36,ceiling=Math.ceil(data.cumulativeXP.at(-1)/2000000000)*2000000000;
-  const x=level=>left+(right-left)*level/maximum,y=xp=>bottom-(bottom-top)*xp/ceiling;
-  const points=Array.from({length:maximum+1},(_,level)=>({level,xp:level===0?0:data.cumulativeXP[level-1]}));
+  const chartMaximum=result?Math.max(knownMaximum,result.target):knownMaximum;
+  const left=42,right=width-14,top=24,bottom=height-36,ceiling=Math.ceil(data.cumulativeXP[chartMaximum-1]/2000000000)*2000000000;
+  const x=level=>left+(right-left)*level/chartMaximum,y=xp=>bottom-(bottom-top)*xp/ceiling;
+  const points=Array.from({length:chartMaximum+1},(_,level)=>({level,xp:level===0?0:data.cumulativeXP[level-1]}));
+  chart.setAttribute('data-level-maximum',chartMaximum);chart.setAttribute('data-xp-maximum',ceiling);
+  $('survivorXpChartDomain').textContent='Lv 0 — '+chartMaximum;
+  $('survivorXpEstimatedLegend').classList.toggle('hidden',chartMaximum<=knownMaximum);
   const path=items=>items.map((point,index)=>(index?'L':'M')+x(point.level).toFixed(2)+','+y(point.xp).toFixed(2)).join(' ');
-  chart.appendChild(svgElement('title',{id:'survivorXpChartTitle'},'Lv0〜245の累計経験値'));
-  chart.appendChild(svgElement('desc',{id:'survivorXpChartDescription'},result?'開始Lv'+result.start+'（'+format(result.startXP)+'XP）から目標Lv'+result.target+'（'+format(result.targetXP)+'XP）を強調。必要経験値は'+format(result.needed)+'XP。':'横軸はLv0〜245、縦軸は累計経験値。'));
+  chart.appendChild(svgElement('title',{id:'survivorXpChartTitle'},'Lv0〜'+chartMaximum+'の累計経験値'));
+  chart.appendChild(svgElement('desc',{id:'survivorXpChartDescription'},(result?'開始Lv'+result.start+'（'+format(result.startXP)+'XP）から目標Lv'+result.target+'（'+format(result.targetXP)+'XP）を強調。必要経験値は'+format(result.needed)+'XP。':'横軸はLv0〜'+chartMaximum+'、縦軸は累計経験値。')+(chartMaximum>knownMaximum?'Lv246以上は推定値。':'')));
   const defs=svgElement('defs');
   for(const [id,color,opacity]of [['xpChartArea','#5799ca',.2],['xpChartRange','#69eedb',.4],['xpChartBand','#69eedb',.12]]){
    const gradient=svgElement('linearGradient',{id,x1:0,y1:0,x2:0,y2:1});gradient.appendChild(svgElement('stop',{offset:'0%','stop-color':color,'stop-opacity':opacity}));gradient.appendChild(svgElement('stop',{offset:'100%','stop-color':color,'stop-opacity':.015}));defs.appendChild(gradient);
@@ -50,8 +54,10 @@
   for(let step=0;step<=4;step++){
    const xp=ceiling*step/4,py=y(xp);chart.appendChild(svgElement('line',{x1:left,y1:py,x2:right,y2:py,stroke:'#afcfe5','stroke-opacity':step===0?.2:.09,'stroke-dasharray':step===0?'none':'3 5'}));label(xp===0?'0':format(xp/100000000)+'億',left-7,py+4,'end');
   }
-  for(const level of [0,50,100,150,200,maximum]){
-   const px=x(level);chart.appendChild(svgElement('line',{x1:px,y1:top,x2:px,y2:bottom,stroke:'#afcfe5','stroke-opacity':.055}));label(String(level),px,bottom+18,level===0?'start':level===maximum?'end':'middle');
+  const ticks=Array.from({length:Math.floor(chartMaximum/50)+1},(_,index)=>index*50);
+  if(ticks.at(-1)!==chartMaximum){if(x(chartMaximum)-x(ticks.at(-1))<30)ticks.pop();ticks.push(chartMaximum)}
+  for(const level of ticks){
+   const px=x(level);chart.appendChild(svgElement('line',{x1:px,y1:top,x2:px,y2:bottom,stroke:'#afcfe5','stroke-opacity':.055}));label(String(level),px,bottom+18,level===0?'start':level===chartMaximum?'end':'middle');
   }
   label('レベル',right,height-2,'end');
   const full=path(points);chart.appendChild(svgElement('path',{id:'xpChartFullArea',d:full+' L'+right+','+bottom+' L'+left+','+bottom+' Z',fill:'url(#xpChartArea)'}));
@@ -61,9 +67,15 @@
    group.appendChild(svgElement('rect',{x:startX,y:top,width:targetX-startX,height:bottom-top,fill:'url(#xpChartBand)'}));
    group.appendChild(svgElement('path',{d:path(selected)+' L'+targetX+','+bottom+' L'+startX+','+bottom+' Z',fill:'url(#xpChartRange)'}));chart.appendChild(group);
   }
-  chart.appendChild(svgElement('path',{id:'xpChartFullCurve',d:full,fill:'none',stroke:'#55748e','stroke-width':2,'stroke-linejoin':'round','vector-effect':'non-scaling-stroke'}));
+  chart.appendChild(svgElement('path',{id:'xpChartFullCurve',d:path(points.slice(0,knownMaximum+1)),fill:'none',stroke:'#55748e','stroke-width':2,'stroke-linejoin':'round','vector-effect':'non-scaling-stroke'}));
+  if(chartMaximum>knownMaximum){
+   chart.appendChild(svgElement('path',{id:'xpChartEstimatedCurve',d:path(points.slice(knownMaximum)),fill:'none',stroke:'#c8ae81','stroke-width':2,'stroke-dasharray':'5 4','vector-effect':'non-scaling-stroke'}));
+   chart.appendChild(svgElement('line',{id:'xpChartEstimateBoundary',x1:x(knownMaximum),y1:top,x2:x(knownMaximum),y2:bottom,stroke:'#c8ae81','stroke-opacity':.4,'stroke-dasharray':'2 6'}));
+  }
   if(result){
-   chart.appendChild(svgElement('path',{id:'xpChartSelectedCurve',d:path(points.slice(result.start,result.target+1)),fill:'none',stroke:'#69eedb','stroke-width':3,'stroke-linejoin':'round','stroke-linecap':'round',filter:'url(#xpChartGlow)','vector-effect':'non-scaling-stroke'}));
+   const selectedKnown=points.slice(result.start,Math.min(result.target,knownMaximum)+1);
+   if(selectedKnown.length)chart.appendChild(svgElement('path',{id:'xpChartSelectedCurve',d:path(selectedKnown),fill:'none',stroke:'#69eedb','stroke-width':3,'stroke-linejoin':'round','stroke-linecap':'round',filter:'url(#xpChartGlow)','vector-effect':'non-scaling-stroke'}));
+   if(result.estimated)chart.appendChild(svgElement('path',{id:'xpChartSelectedEstimate',d:path(points.slice(Math.max(result.start,knownMaximum),result.target+1)),fill:'none',stroke:'#69eedb','stroke-width':3,'stroke-dasharray':'5 4','stroke-linecap':'round',filter:'url(#xpChartGlow)','vector-effect':'non-scaling-stroke'}));
    for(const [kind,level,xp,color]of [['Start',result.start,result.startXP,'#67bbff'],['Target',result.target,result.targetXP,'#69eedb']]){
     const px=x(level),py=y(xp);chart.appendChild(svgElement('line',{x1:px,y1:top,x2:px,y2:bottom,stroke:color,'stroke-opacity':.45,'stroke-dasharray':'3 4'}));
     const marker=svgElement('g',{id:'xpChart'+kind+'Marker','data-level':level,'data-xp':xp});marker.appendChild(svgElement('title',{},'Lv'+level+'：'+format(xp)+'XP'));
@@ -78,13 +90,15 @@
   try{
    const result=calculate(inputLevel(start),inputLevel(target));
    error.classList.add('hidden');error.textContent='';start.removeAttribute('aria-invalid');target.removeAttribute('aria-invalid');
+   $('survivorXpResultLabel').textContent='目標までに必要な経験値'+(result.estimated?'（推定）':'');
    $('survivorXpNeeded').textContent=format(result.needed);$('survivorXpRange').textContent='Lv '+result.start+' → Lv '+result.target+'（'+(result.target-result.start)+'レベル分）';
    $('survivorXpStartTotal').textContent=format(result.startXP)+' XP';$('survivorXpTargetTotal').textContent=format(result.targetXP)+' XP';
    $('survivorXpBreakdown').classList.toggle('hidden',!result.rows.length);
    drawChart(result);
-   for(const row of result.rows){const tr=document.createElement('tr');for(const value of ['Lv '+row.level,format(row.xp),format(row.total)]){const td=document.createElement('td');td.textContent=value;tr.appendChild(td)}rows.appendChild(tr)}
+   for(const row of result.rows){const tr=document.createElement('tr');['Lv '+row.level,format(row.xp),format(row.total)].forEach((value,index)=>{const td=document.createElement('td');td.textContent=value;if(index===0&&row.estimated){const badge=document.createElement('span');badge.className='xp-step-estimate';badge.textContent='推定';td.appendChild(badge)}tr.appendChild(td)});rows.appendChild(tr)}
   }catch(reason){
    error.textContent=reason.message;error.classList.remove('hidden');
+   $('survivorXpResultLabel').textContent='目標までに必要な経験値';
    for(const input of [start,target]){const value=Number(input.value);if(input.value===''||!Number.isInteger(value)||value<0||value>maximum||input===target&&value<Number(start.value))input.setAttribute('aria-invalid','true');else input.removeAttribute('aria-invalid')}
    for(const id of ['survivorXpNeeded','survivorXpRange','survivorXpStartTotal','survivorXpTargetTotal'])$(id).textContent='—';$('survivorXpBreakdown').classList.add('hidden');
    drawChart(null);

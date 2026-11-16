@@ -1413,6 +1413,7 @@ body{
 .xp-chart-header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 4px 16px}.xp-chart-header h2{margin:0;font-size:16px;font-weight:700;letter-spacing:.04em}.xp-chart-domain{font-size:11px;color:#9bb8cc;padding:5px 9px;border:1px solid rgba(130,182,209,.15);border-radius:20px;white-space:nowrap;background:rgba(7,20,33,.35)}
 .xp-chart-points{display:flex;flex-wrap:wrap;gap:10px 20px;margin:0 4px 12px;font-size:12px;color:var(--muted)}.xp-chart-points span{display:flex;align-items:center;gap:7px}.xp-chart-points strong{font-size:13px;font-variant-numeric:tabular-nums}.xp-chart-start strong{color:#67bbff}.xp-chart-target strong{color:#69eedb}.xp-chart-points i{width:7px;height:7px;border-radius:50%;background:#67bbff;box-shadow:0 0 9px rgba(103,187,255,.45)}.xp-chart-target i{background:#69eedb;box-shadow:0 0 9px rgba(105,238,219,.5)}
 #survivorXpChart{display:block;width:100%;height:auto;overflow:visible}.xp-chart-legend{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:16px;margin:0 6px;font-size:11px;color:#91a9bc}.xp-chart-legend span{display:flex;align-items:center;gap:6px}.xp-chart-legend i{display:inline-block;width:18px;height:2px;border-radius:2px;background:#55748e}.xp-chart-legend .xp-chart-selected-line{background:#69eedb;box-shadow:0 0 7px rgba(105,238,219,.45)}
+.xp-estimate-note{margin:0;color:#d9bd8d;font-size:12px;line-height:1.6}.xp-step-estimate{display:block;color:#d9bd8d;font-size:10px;margin-top:2px}.xp-chart-legend .xp-chart-estimated-line{height:0;border-top:2px dashed #c8ae81;background:none}.xp-chart-legend span.hidden{display:none}
 </style>
 </head>
 <body>
@@ -1442,15 +1443,16 @@ body{
         <button id="backToTools" type="button" class="manager-small-btn tool-back">‹ ツール一覧</button>
         <div class="xp-tool-heading"><img src="./tool-survivor-xp.png?v=exp" width="58" height="58" alt=""><h1 id="survivorXpTitle" tabindex="-1">サバイバー経験値計算</h1></div>
         <form id="survivorXpForm" class="xp-form" novalidate>
-          <div class="xp-levels"><label>開始レベル<input id="survivorXpStart" type="number" inputmode="numeric" min="0" max="245" step="1" value="1" required aria-describedby="survivorXpError"></label><label>目標レベル<input id="survivorXpTarget" type="number" inputmode="numeric" min="0" max="245" step="1" value="105" required aria-describedby="survivorXpError"></label></div>
+          <div class="xp-levels"><label>開始レベル<input id="survivorXpStart" type="number" inputmode="numeric" min="0" max="300" step="1" value="1" required aria-describedby="survivorXpError survivorXpEstimateNotice"></label><label>目標レベル<input id="survivorXpTarget" type="number" inputmode="numeric" min="0" max="300" step="1" value="105" required aria-describedby="survivorXpError survivorXpEstimateNotice"></label></div>
           <p id="survivorXpError" class="xp-error hidden" role="status"></p>
+          <p id="survivorXpEstimateNotice" class="xp-estimate-note">Lv246以上は推定値を使用します。</p>
         </form>
-        <section class="xp-result" aria-label="計算結果" aria-live="polite" aria-atomic="true"><p class="xp-result-label">目標までに必要な経験値</p><div class="xp-result-amount"><output id="survivorXpNeeded" for="survivorXpStart survivorXpTarget">—</output><span>XP</span></div><p id="survivorXpRange" class="xp-result-range">—</p><dl class="xp-totals"><div><dt>開始レベルの累計XP</dt><dd id="survivorXpStartTotal">—</dd></div><div><dt>目標レベルの累計XP</dt><dd id="survivorXpTargetTotal">—</dd></div></dl></section>
+        <section class="xp-result" aria-label="計算結果" aria-live="polite" aria-atomic="true"><p id="survivorXpResultLabel" class="xp-result-label">目標までに必要な経験値</p><div class="xp-result-amount"><output id="survivorXpNeeded" for="survivorXpStart survivorXpTarget">—</output><span>XP</span></div><p id="survivorXpRange" class="xp-result-range">—</p><dl class="xp-totals"><div><dt>開始レベルの累計XP</dt><dd id="survivorXpStartTotal">—</dd></div><div><dt>目標レベルの累計XP</dt><dd id="survivorXpTargetTotal">—</dd></div></dl></section>
         <figure class="xp-chart">
-          <figcaption class="xp-chart-header"><h2>累計経験値</h2><span class="xp-chart-domain">Lv 0 — 245</span></figcaption>
+          <figcaption class="xp-chart-header"><h2>累計経験値</h2><span id="survivorXpChartDomain" class="xp-chart-domain">Lv 0 — 245</span></figcaption>
           <div class="xp-chart-points"><span class="xp-chart-start"><i aria-hidden="true"></i>開始 <strong id="survivorXpChartStart">—</strong></span><span class="xp-chart-target"><i aria-hidden="true"></i>目標 <strong id="survivorXpChartTarget">—</strong></span></div>
           <svg id="survivorXpChart" viewBox="0 0 600 285" width="600" height="285" role="img" aria-labelledby="survivorXpChartTitle survivorXpChartDescription"></svg>
-          <div class="xp-chart-legend"><span><i aria-hidden="true"></i>全レベル</span><span><i class="xp-chart-selected-line" aria-hidden="true"></i>指定範囲</span></div>
+          <div class="xp-chart-legend"><span><i aria-hidden="true"></i>全レベル</span><span><i class="xp-chart-selected-line" aria-hidden="true"></i>指定範囲</span><span id="survivorXpEstimatedLegend" class="hidden"><i class="xp-chart-estimated-line" aria-hidden="true"></i>推定</span></div>
         </figure>
         <details id="survivorXpBreakdown" class="xp-step-table"><summary>レベルごとの内訳</summary><table><thead><tr><th scope="col">到達レベル</th><th scope="col">必要XP</th><th scope="col">開始からの合計</th></tr></thead><tbody id="survivorXpRows"></tbody></table></details>
       </section>
@@ -1695,8 +1697,8 @@ body{
   <script src="./push-client.js"></script>
   <script src="./data-transfer.js"></script>
   <script src="./registration-client.js" defer></script>
-  <script src="./survivor-xp-data.js" defer></script>
-  <script src="./survivor-xp.js?v=graph-1" defer></script>
+  <script src="./survivor-xp-data.js?v=level300" defer></script>
+  <script src="./survivor-xp.js?v=level300" defer></script>
   <script>
 /* Shared copy action for all copy buttons */
 window.ARKCopyText=async function(value){

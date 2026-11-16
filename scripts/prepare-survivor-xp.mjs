@@ -8,6 +8,16 @@ for(let i=0;i<rows.length;i++){
  assert.ok(Number.isSafeInteger(row[2])&&row[2]>=0&&(i===0||row[2]>rows[i-1][2]),'Invalid cumulative XP at level '+(i+1));
 }
 assert.equal(rows[0][2],0);
-const meta={source:'https://wikily.gg/ja/ark-survival-ascended/xp-calculator',checkedAt:'2026-11-02'};
-const output='// Generated from data/survivor-xp.tsv supplied by the user; do not round or interpolate.\nwindow.ARKSurvivorXPData=Object.freeze({\n ...'+JSON.stringify(meta)+',\n cumulativeXP:Object.freeze('+JSON.stringify(rows.map(row=>row[2]))+')\n});\n';
+const knownMaximum=rows.length,maximum=300,cumulativeXP=rows.map(row=>row[2]),sample=20;
+// Continue the geometric growth of the latest 20 per-level costs, preserving all supplied rows.
+const costs=cumulativeXP.slice(-sample).map((xp,index)=>xp-cumulativeXP[knownMaximum-sample+index-1]);
+const growthRate=(costs.at(-1)/costs[0])**(1/(costs.length-1));
+assert.ok(Number.isFinite(growthRate)&&growthRate>=1);
+let cost=costs.at(-1);
+for(let level=knownMaximum+1;level<=maximum;level++){
+ cost*=growthRate;const xp=cumulativeXP.at(-1)+Math.round(cost);
+ assert.ok(Number.isSafeInteger(xp)&&xp>cumulativeXP.at(-1));cumulativeXP.push(xp);
+}
+const meta={source:'https://wikily.gg/ja/ark-survival-ascended/xp-calculator',checkedAt:'2026-11-02',knownMaximum,estimate:{method:'geometric-growth-of-level-costs',sample,growthRate}};
+const output='// Supplied XP through Lv245; Lv246–300 estimates follow recent per-level cost growth.\nwindow.ARKSurvivorXPData=Object.freeze({\n ...'+JSON.stringify(meta)+',\n cumulativeXP:Object.freeze('+JSON.stringify(cumulativeXP)+')\n});\n';
 writeFileSync(new URL('../survivor-xp-data.js',import.meta.url),output);
