@@ -9,7 +9,7 @@ const keys = webpush.generateVAPIDKeys(); // Ephemeral test keys, kept in memory
 const adminPassword=randomBytes(24).toString('hex');
 const app = await unstable_dev('worker.js', {
   config: 'wrangler.toml', local: true, ip: '127.0.0.1', port: 0, logLevel: 'error',
-  vars: { VAPID_PUBLIC_KEY: keys.publicKey, VAPID_PRIVATE_KEY: keys.privateKey, VAPID_SUBJECT: 'mailto:test@example.test',REGISTRATION_ADMIN_PASSWORD_HASH:await digest(adminPassword) },
+  vars: { VAPID_PUBLIC_KEY: keys.publicKey, VAPID_PRIVATE_KEY: keys.privateKey, VAPID_SUBJECT: 'mailto:test@example.test',REGISTRATION_ADMIN_PASSWORD_HASH:await digest(adminPassword),MONITOR_WEBHOOK_KEY:randomBytes(32).toString('base64url') },
   experimental: { disableExperimentalWarning: true, testScheduled: true, watch: false, disableDevRegistry: true }
 });
 const token = randomBytes(32).toString('hex');
@@ -75,7 +75,12 @@ try {
   const detail=await app.fetch('http://localhost/api/admin/registrations/'+await digest(registrationToken),{headers:{cookie}});assert.equal(detail.status,200);const {item}=await detail.json();assert.equal(item.characters.length,0);assert.equal(item.notification,undefined);assert.equal(item.subscriberId,undefined);
   await app.fetch('http://localhost/api/admin/logout',{method:'POST',headers:{cookie}});
   assert.equal((await app.fetch('http://localhost/api/admin/registrations',{headers:{cookie}})).status,401);
-  for (const path of ['/', '/push-client.js', '/install-guide.js','/registration-client.js','/survivor-xp-data.js','/survivor-xp.js', '/sw.js', '/manifest.webmanifest', '/build-info.json']) {
+  const monitor=await app.fetch('http://localhost/api/monitor/list',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({token})});
+  assert.equal(monitor.status,200);assert.equal((await monitor.json()).items.length,0);
+  assert.equal((await app.fetch('http://localhost/api/monitor/list')).status,405);
+  assert.equal((await app.fetch('http://localhost/api/monitor/internal-run',{method:'POST'})).status,404);
+  assert.equal((await app.fetch('http://localhost/api/monitor/add',{method:'POST',body:JSON.stringify({token,number:'123'})})).status,400);
+  for (const path of ['/', '/push-client.js', '/install-guide.js','/registration-client.js','/survivor-xp-data.js','/survivor-xp.js','/monitor-client.js','/monitor.css', '/sw.js', '/manifest.webmanifest', '/build-info.json']) {
     const response = await app.fetch('http://localhost' + path);
     assert.equal(response.status, 200, path);
     if (path !== '/manifest.webmanifest') assert.equal(response.headers.get('cache-control'), 'no-cache', path);

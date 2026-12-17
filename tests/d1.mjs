@@ -7,13 +7,13 @@ export class D1 {
     this.sql.exec(readFileSync('migrations/0001_push_base.sql', 'utf8'));
     if (migrate) this.migrate();
   }
-  migrate() { for(const file of ['0002_push_delivery.sql','0003_admin_access.sql','0004_registration_snapshots.sql'])this.sql.exec(readFileSync('migrations/'+file,'utf8')); }
+  migrate() { for(const file of ['0002_push_delivery.sql','0003_admin_access.sql','0004_registration_snapshots.sql','0005_server_monitor.sql'])this.sql.exec(readFileSync('migrations/'+file,'utf8')); }
   prepare(query) {
     const sql = this.sql;
     return {
       values: [],
       bind(...values) { this.values = values; return this; },
-      async run() { const result = sql.prepare(query).run(...this.values); return { meta: { changes: result.changes } }; },
+      async run() { const prepared=sql.prepare(query);if(/^\s*(?:SELECT|WITH)\b/i.test(query))return {results:prepared.all(...this.values),meta:{changes:0}};const result = prepared.run(...this.values); return { meta: { changes: result.changes } }; },
       async first() { return sql.prepare(query).get(...this.values) ?? null; },
       async all() { return { results: sql.prepare(query).all(...this.values) }; }
     };

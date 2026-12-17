@@ -40,7 +40,7 @@ async function displayPush(data) {
   // can revoke the subscription. A stable tag replaces its visible notification.
   await self.registration.showNotification(data.title || 'ARK Manager｜タイマー通知', {
     body: data.body || 'タイマーの期限が近づいています', tag: id || 'ark-manager', renotify: false,
-    icon: ICON, badge: ICON, data: { url: '/', alertId: id }
+    icon: ICON, badge: ICON, data: { url: notificationURL(data.url), alertId: id }
   });
   // This means showNotification resolved, not that the user saw/read the banner.
   await acknowledge(data);
@@ -54,13 +54,17 @@ self.addEventListener('push', event => {
   pushQueue = task.catch(() => {});
   event.waitUntil(task);
 });
+function notificationURL(value) {
+  try { const url=new URL(value||'/',self.location.origin);return url.origin===self.location.origin?url.pathname+url.search+url.hash:'/'; } catch {return '/';}
+}
 self.addEventListener('notificationclick', event => {
   event.notification.close();
   event.waitUntil((async () => {
     const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     const found = windows.find(client => new URL(client.url).origin === self.location.origin);
-    if (found) return found.focus();
-    return self.clients.openWindow('/');
+    const target=notificationURL(event.notification.data?.url);
+    if (found) {if(target!=='/')await found.navigate(new URL(target,self.location.origin).href);return found.focus();}
+    return self.clients.openWindow(target);
   })());
 });
 self.addEventListener('message', event => {

@@ -303,7 +303,7 @@
     getSettings: readSettings,
     create: options => new PushController(options),
     init: options => {
-      try { return new PushController(options).init(); }
+      try { const controller=new PushController(options).init();window.ARKPush.controller=controller;return controller; }
       catch {
         if ($('timerNotifyStatus')) $('timerNotifyStatus').textContent = '通知設定を読み込めません。端末のストレージ設定を確認してください。';
         return null;

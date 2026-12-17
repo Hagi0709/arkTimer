@@ -1,5 +1,6 @@
 import webpush from 'web-push';
 import {registrationAPI,cleanRegistrations} from './registration-api.js';
+import {monitorAPI,runMonitor,dispatchMonitor,monitorHash} from './server-monitor.js';
 
 const DAY = 86400000;
 const MAX_ATTEMPTS = 8;
@@ -103,7 +104,7 @@ async function sync(body, env) {
       WHERE alerts.sent_at IS NULL AND (alerts.failed_at IS NULL OR ?=1)`,
     id, JSON.stringify(alerts), id, revision, repaired, repaired, repaired, repaired, repaired),
     statement(env.DB, `UPDATE alerts SET cancelled_at=?,lease_until=NULL,lease_token=NULL
-      WHERE subscriber_id=? AND sent_at IS NULL AND cancelled_at IS NULL
+      WHERE subscriber_id=? AND category='timer' AND sent_at IS NULL AND cancelled_at IS NULL
       AND id NOT IN (SELECT json_extract(value,'$.id') FROM json_each(?))
       AND EXISTS (SELECT 1 FROM subscribers WHERE id=? AND sync_revision=?)`,
     now, id, JSON.stringify(alerts), id, revision)
@@ -209,7 +210,7 @@ export async function runScheduled(env, { send = sendPush, clock = Date.now } = 
     try {
       const status = await send(JSON.parse(alert.subscription), {
         title: alert.title, body: alert.body, tag: id, alertId: id,
-        receiptToken: await hash(id + '|' + alert.subscriber_id), dueAt: alert.due_at
+        receiptToken: await hash(id + '|' + alert.subscriber_id), dueAt: alert.due_at, url: alert.target_url || '/'
       }, {
         TTL: Math.max(1, Math.ceil((alert.expires_at - clock()) / 1000)), urgency: 'high', topic: id.slice(0, 32),
         vapidDetails: { subject: env.VAPID_SUBJECT, publicKey: env.VAPID_PUBLIC_KEY, privateKey: env.VAPID_PRIVATE_KEY }
@@ -249,8 +250,15 @@ export async function runScheduled(env, { send = sendPush, clock = Date.now } = 
 }
 
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const url = new URL(req.url);
+    if(url.pathname==='/api/monitor/internal-run'){
+      if(req.method!=='POST'||!env.MONITOR_WEBHOOK_KEY||req.headers.get('X-Monitor-Run')!==await monitorHash('monitor-cron|'+env.MONITOR_WEBHOOK_KEY))return json({error:'not found'},404);
+      try{return json(await runMonitor(env))}catch{return json({error:'monitor_poll_failed'},503)}
+    }
+    if(url.pathname.startsWith('/api/monitor/')){
+      try{return await monitorAPI(req,env,ctx)}catch{return json({error:'サーバー監視を利用できません。時間をおいて再度お試しください'},503)}
+    }
     if(url.pathname.startsWith('/api/admin/')||url.pathname.startsWith('/api/registrations/')){
       try{return await registrationAPI(req,env)}catch{return json({error:'管理機能を利用できません。しばらく待ってから再度お試しください'},503)}
     }
@@ -262,12 +270,17 @@ export default {
       }
     }
     const response = await env.ASSETS.fetch(req);
-    if (['/', '/index.html', '/push-client.js', '/data-transfer.js', '/install-guide.js', '/registration-client.js', '/survivor-xp-data.js', '/survivor-xp.js', '/sw.js', '/build-info.json'].includes(url.pathname)) {
+    if (['/', '/index.html', '/push-client.js', '/data-transfer.js', '/install-guide.js', '/registration-client.js', '/survivor-xp-data.js', '/survivor-xp.js', '/monitor-client.js', '/monitor.css', '/sw.js', '/build-info.json'].includes(url.pathname)) {
       const fresh = new Response(response.body, response);
       fresh.headers.set('cache-control', 'no-cache');
       return fresh;
     }
     return response;
   },
-  async scheduled(event, env, ctx) { ctx.waitUntil(Promise.all([runScheduled(env),cleanRegistrations(env).catch(()=>console.error(JSON.stringify({event:'registration_cleanup_failed'})))])); }
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil((async()=>{
+      await dispatchMonitor(env).catch(()=>console.error(JSON.stringify({event:'monitor_poll_failed'})));
+      await Promise.all([runScheduled(env),cleanRegistrations(env).catch(()=>console.error(JSON.stringify({event:'registration_cleanup_failed'})))]);
+    })());
+  }
 };

@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <title>ARK Manager</title>
   <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="stylesheet" href="./monitor.css">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="theme-color" content="#0c1e2d">
   <link rel="apple-touch-icon" href="./ark-manager-app-icon-dodo-v2.jpg">
@@ -1437,7 +1438,18 @@ body{
     </main>
     <main id="toolsPage" class="content hidden" role="tabpanel" aria-labelledby="toolsTab">
       <section id="toolsListView"><div class="section-heading"><h1>ツール</h1></div>
-        <div class="tool-list"><button id="openSurvivorXp" type="button" class="tool-card"><img src="./tool-survivor-xp.png?v=exp" width="64" height="64" alt=""><span class="tool-card-copy"><strong>サバイバー経験値計算</strong><small>開始レベルから目標レベルまでの必要経験値を計算</small></span><span class="tool-card-arrow" aria-hidden="true">›</span></button></div>
+        <div class="tool-list"><button id="openSurvivorXp" type="button" class="tool-card"><img src="./tool-survivor-xp.png?v=exp" width="64" height="64" alt=""><span class="tool-card-copy"><strong>サバイバー経験値計算</strong><small>開始レベルから目標レベルまでの必要経験値を計算</small></span><span class="tool-card-arrow" aria-hidden="true">›</span></button>
+          <button id="openServerMonitor" type="button" class="tool-card"><svg class="monitor-tool-icon" viewBox="0 0 64 64" width="64" height="64" fill="none" aria-hidden="true"><rect x="5" y="9" width="54" height="39" rx="9" stroke="currentColor" stroke-width="2.5"/><path d="M12 30h11l5-11 8 22 5-11h11M23 56h18M32 48v8" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="tool-card-copy"><strong>サーバー監視</strong><small>公式サーバーの稼働状況・混雑・履歴を確認</small></span><span class="tool-card-arrow" aria-hidden="true">›</span></button>
+        </div>
+      </section>
+      <section id="serverMonitorView" class="monitor hidden" aria-labelledby="serverMonitorTitle">
+        <button id="monitorBack" type="button" class="manager-small-btn tool-back">‹ ツール一覧</button>
+        <div class="monitor-heading"><div><small>SERVER MONITOR</small><h1 id="serverMonitorTitle" tabindex="-1">サーバー監視</h1></div><button id="monitorRefresh" class="manager-small-btn" type="button">↻ 更新</button></div>
+        <form id="monitorAdd" class="monitor-add"><label for="monitorNumber">公式サーバー番号</label><div><input id="monitorNumber" type="text" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" placeholder="4桁の番号" required><button type="submit" class="submit-btn">登録</button></div></form>
+        <details id="monitorSaved" class="monitor-panel"><summary>登録済みサーバーから追加</summary><div id="monitorSavedList"></div></details>
+        <p id="monitorStatus" class="monitor-status" role="status" aria-live="polite"></p>
+        <div id="monitorList" class="monitor-list"></div>
+        <details class="monitor-panel monitor-hook"><summary>Discord連携設定</summary><form id="monitorDiscord"><p id="monitorHookState"></p><label for="monitorWebhook">Webhook URL</label><input id="monitorWebhook" type="password" autocomplete="off" placeholder="https://discord.com/api/webhooks/…"><div class="monitor-actions"><button type="submit" class="manager-small-btn">保存</button><button id="monitorHookRemove" type="button" class="manager-small-btn">連携を解除</button></div><small>保存後はサーバーごとの設定で有効にできます。</small></form></details>
       </section>
       <section id="survivorXpView" class="xp-tool hidden" aria-labelledby="survivorXpTitle">
         <button id="backToTools" type="button" class="manager-small-btn tool-back">‹ ツール一覧</button>
@@ -1494,10 +1506,10 @@ body{
       </div>
     </main>
 
-    <dialog id="timerNotificationDialog" class="character-dialog" aria-label="タイマー通知設定">
-      <div class="modal-header"><h2>タイマー通知設定</h2><button id="closeTimerNotificationSettings" class="icon-btn" type="button" aria-label="閉じる">×</button></div>
+    <dialog id="timerNotificationDialog" class="character-dialog" aria-label="通知設定">
+      <div class="modal-header"><h2>通知設定</h2><button id="closeTimerNotificationSettings" class="icon-btn" type="button" aria-label="閉じる">×</button></div>
       <div class="timer-notify-settings">
-        <label class="timer-notify-choice"><input type="checkbox" id="timerNotifyEnabled">この端末のすべてのタイマー通知を有効にする</label>
+        <label class="timer-notify-choice"><input type="checkbox" id="timerNotifyEnabled">この端末のすべての通知を有効にする</label>
         <p>通知タイミングは、各タイマーの編集画面で設定します。</p>
         <p>iPhoneで通知を受け取るには、ホーム画面にアプリとして追加する必要があります。</p>
         <button id="timerNotifyPermission" class="submit-btn" type="button">iPhoneの通知を許可する</button>
@@ -1699,6 +1711,7 @@ body{
   <script src="./registration-client.js" defer></script>
   <script src="./survivor-xp-data.js?v=level300" defer></script>
   <script src="./survivor-xp.js?v=level300" defer></script>
+  <script src="./monitor-client.js" defer></script>
   <script>
 /* Shared copy action for all copy buttons */
 window.ARKCopyText=async function(value){

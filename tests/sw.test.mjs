@@ -81,6 +81,12 @@ test('通知タップで既存のアプリをフォーカス', async () => {
   assert.equal(focused, 1);
   assert.equal(closed, 1);
 });
+test('監視通知は該当サーバーを開き、外部URLは通知の遷移先にしない',async()=>{
+ const h=harness();await h.push({...payload,url:'/#server-monitor=6564'});assert.equal(h.shown[0].data.url,'/#server-monitor=6564');
+ let destination,focused=false;h.self.clients.matchAll=async()=>[{url:'https://ark.test/',async navigate(url){destination=url},async focus(){focused=true}}];
+ await h.event('notificationclick',{notification:{data:h.shown[0].data,close(){}}});assert.equal(destination,'https://ark.test/#server-monitor=6564');assert.equal(focused,true);
+ await h.push({...payload,url:'https://evil.test/'});assert.equal(h.shown.at(-1).data.url,'/');
+});
 test('閉じた状態の購読更新でタイマーを消さずendpointを更新', async () => {
   const h = harness();
   await h.event('message', { data: { type: 'ark:push-device', token: 'c'.repeat(64) } });
