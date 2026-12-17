@@ -53,6 +53,7 @@ export async function sanctumAPI(path,body,env,watch,owner,now){
  if(typeof body.requestId!=='string'||!/^[-a-f0-9]{36}$/.test(body.requestId))return json({error:'補正操作を確認してください'},400);
  if(current.requestId===body.requestId)return json({ok:true});
  if(body.revision!==(current.revision||0))return json({error:'補正情報が更新されています。開き直してください'},409);
+ if(body.reset!==true&&(state.uiStatus!=='online'||!state.lastSuccessAt||now-state.lastSuccessAt>CLOCK_FRESH||!state.sourceUpdatedAt||now-state.sourceUpdatedAt>CLOCK_FRESH||state.gameClock?.available===false))return json({error:'最新のサーバー情報を取得してから時刻を補正してください'},409);
  let user,events=[];
  try{
   if(body.reset===true)user={params:{...CLOCK_DEFAULTS},revision:(current.revision||0)+1,requestId:body.requestId,paramsAt:now};

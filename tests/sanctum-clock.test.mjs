@@ -130,3 +130,9 @@ test('16 Dragontopia servers with all notification offsets fit a batched D1 invo
  let calls=0,batching=false;const prepare=env.DB.prepare.bind(env.DB),batch=env.DB.batch.bind(env.DB);env.DB.prepare=query=>{const s=prepare(query);for(const name of ['run','first','all']){const method=s[name].bind(s);s[name]=async(...args)=>{if(!batching)calls++;return method(...args)}}return s};env.DB.batch=async statements=>{calls++;batching=true;try{return await batch(statements)}finally{batching=false}};
  await runMonitor(env,{clock:()=>NOW,fetcher:async()=>Response.json(rows)});assert.ok(calls<45,'D1 round trips: '+calls);assert.ok(sql(env,"SELECT count(*) AS n FROM alerts WHERE category='sanctum'").n>=16*10);
 });
+test('a calibration made while unavailable cannot start a clock that advances through downtime',async t=>{
+ const env=await seeded(t),s=JSON.parse(sql(env,'SELECT state_json FROM monitor_targets WHERE number=?','6564').state_json);s.uiStatus='unknown';env.DB.sql.prepare('UPDATE monitor_targets SET state_json=? WHERE number=?').run(JSON.stringify(s),'6564');
+ assert.equal((await call(env,'clock-correct',{number:'6564',revision:0,requestId:uuid,day:104,time:'14:30'})).status,409);
+ assert.equal(sql(env,'SELECT clock_json FROM monitor_watches WHERE number=?','6564').clock_json,'{}');
+ assert.equal((await call(env,'clock-correct',{number:'6564',revision:0,requestId:uuid,reset:true})).status,200);
+});
