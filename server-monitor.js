@@ -1,5 +1,5 @@
 import {MINUTE,HOUR,DAY,FRESH,PERIODS,parseJSON,numeric,cleanServerName,officialInfo,officialCatalog,observationFor,advanceState,DEFAULT_PREFS,validPrefs,notificationKinds,emptyBucket,aggregatePoints,bucketStats,patterns,predictOutage} from './server-monitor-core.js';
-import {isDragontopia,serverTitle,observeGameDay,sanctumAt} from './sanctum-clock.js';
+import {isDragontopia,serverTitle,observeGameDay,sanctumAt,effectiveClock,nextPollAt} from './sanctum-clock.js';
 import {clockPublic,sanctumFlags,sanctumAPI,reconcileSanctum} from './sanctum-service.js';
 const OFFICIAL='https://cdn2.arkdedicated.com/servers/asa/officialserverlist.json',ARK='https://arkstatus.com/api/v1';
 const q=(db,sql,...values)=>db.prepare(sql).bind(...values);
@@ -19,11 +19,14 @@ async function request(fetcher,url,options={}){
   return {ok:response.ok,status:response.status,data,retryMs:Math.max(1000,(retry??60)*1000),exhausted:response.headers.get('x-ratelimit-remaining')==='0'};
  }catch{return {ok:false,status:0,data:null,retryMs:MINUTE}}
 }
-export async function loadOfficial(env,{force=false,fetcher=fetch,clock=Date.now}={}){
+export async function loadOfficial(env,{force=false,fast=false,fetcher=fetch,clock=Date.now}={}){
  const now=clock(),cached=await control(env,'catalog');
  if(!force&&cached&&now-cached.updatedAt<MINUTE)return {...cached,records:null,cached:true};
+ const gate=await control(env,'official_gate');if(gate?.retryAt>now)throw Object.assign(Error('official_backoff'),{code:'official_backoff'});
  const response=await request(fetcher,OFFICIAL);
+ if(!response.ok){const failures=Math.min(6,(gate?.failures||0)+1);await setControl(env,'official_gate',{failures,retryAt:now+Math.max(response.retryMs,Math.min(15*MINUTE,MINUTE*2**(failures-1))),status:response.status},now)}else if(gate?.failures)await setControl(env,'official_gate',{failures:0,retryAt:0},now);
  if(!response.ok||!Array.isArray(response.data))throw Object.assign(Error('official_fetch_failed'),{code:'official_fetch_failed'});
+ if(fast&&cached&&now-cached.updatedAt<MINUTE&&response.data.length>=cached.count*.8)return {...cached,records:response.data,cached:false};
  const parsed=officialCatalog(response.data);
  if(cached?.count&&parsed.count<cached.count*.8)throw Object.assign(Error('official_list_incomplete'),{code:'official_list_incomplete'});
  const signature=await monitorHash(JSON.stringify(parsed));
@@ -38,7 +41,8 @@ function arkExtras(row,at){
 }
 export async function loadArkBatch(env,targets,{fetcher=fetch,clock=Date.now}={}){
  if(!env.ARK_STATUS_API_KEY)return {available:false,error:'not_configured',items:new Map()};
- const now=clock(),gate=await control(env,'ark_gate');if(gate?.retryAt>now)return {available:false,error:gate.error,items:new Map()};
+ const now=clock(),gate=await control(env,'ark_gate');if(gate?.lastBatchAt&&now-gate.lastBatchAt<MINUTE)return {available:true,cached:true,items:new Map()};if(gate?.retryAt>now)return {available:false,error:gate.error,items:new Map()};
+ await setControl(env,'ark_gate',{...gate,lastBatchAt:now},now);
  const items=new Map();
  for(let offset=0;offset<targets.length;offset+=25){
   // Free tier: <=25 exact names in one batch, at most two batches for the configured hard ceiling.
@@ -98,6 +102,7 @@ export function validWebhook(value){try{const url=new URL(value);return url.prot
 export async function sealWebhook(env,url){const iv=crypto.getRandomValues(new Uint8Array(12)),encrypted=await crypto.subtle.encrypt({name:'AES-GCM',iv},await encryptionKey(env),new TextEncoder().encode(url));return b64(iv)+'.'+b64(new Uint8Array(encrypted))}
 export async function openWebhook(env,value){const [iv,body]=value.split('.');const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(iv)},await encryptionKey(env),unb64(body));const url=validWebhook(new TextDecoder().decode(plain));if(!url)throw Error('invalid_webhook');return url}
 export async function dispatchMonitor(env,options={}){
+ if(env.MONITOR_POLLER){const stub=env.MONITOR_POLLER.get(env.MONITOR_POLLER.idFromName('official-server-poller-v1'));const response=await stub.fetch('https://poller.internal/wake',{method:'POST'});if(!response.ok)throw Error('monitor_poller_failed');return response.json()}
  if(env.MONITOR_SELF&&env.MONITOR_WEBHOOK_KEY){
   const response=await env.MONITOR_SELF.fetch('https://monitor.internal/api/monitor/internal-run',{method:'POST',headers:{'X-Monitor-Run':await monitorHash('monitor-cron|'+env.MONITOR_WEBHOOK_KEY)}});
   if(!response.ok)throw Error('monitor_dispatch_failed');return response.json();
@@ -170,7 +175,7 @@ export async function monitorAPI(req,env,ctx,{fetcher=fetch,clock=Date.now}={}){
  const watch=await q(env.DB,'SELECT w.*,t.info_json,t.state_json FROM monitor_watches w JOIN monitor_targets t ON t.number=w.number WHERE owner=? AND w.number=?',owner,number??'').first();
  if(path==='refresh'){ctx?.waitUntil(dispatchMonitor(env,{fetcher,clock}).catch(()=>{}));return json(await ownerList(env,owner,now))}
  if(!watch)return json({error:'監視登録が見つかりません'},404);
- if(['clock-settings','clock-correct','sanctum-preferences'].includes(path))return sanctumAPI(path,body,env,watch,owner,now);
+ if(['clock-settings','clock-correct','sanctum-preferences'].includes(path)){const response=await sanctumAPI(path,body,env,watch,owner,now);if(path==='clock-correct'&&response.ok)ctx?.waitUntil(dispatchMonitor(env,{fetcher,clock}).catch(()=>{}));return response;}
  if(path==='remove'){
   const statements=[q(env.DB,'DELETE FROM monitor_watches WHERE owner=? AND number=?',owner,number),q(env.DB,`UPDATE alerts SET cancelled_at=? WHERE subscriber_id=? AND category IN('monitor','sanctum') AND scope_key=? AND sent_at IS NULL`,now,owner,number)];
   if(watch.discord_message_id)statements.push(q(env.DB,`INSERT OR IGNORE INTO monitor_discord_jobs(id,owner,number,kind,data_json,created_at,due_at) VALUES(?,?,?,?,?,?,?)`,await monitorHash(owner+'|delete|'+watch.discord_message_id),owner,number,'delete',JSON.stringify({messageId:watch.discord_message_id}),now,now));
@@ -228,26 +233,38 @@ async function maintain(env,now){
  if(statements.length)await env.DB.batch(statements);
  await setControl(env,'maintenance',{through:hour},now);
 }
-export async function runMonitor(env,{fetcher=fetch,clock=Date.now}={}){
+export async function monitorSchedule(env,now){
+ const targets=(await q(env.DB,`SELECT t.*,(SELECT clock_json FROM monitor_watches w WHERE w.number=t.number ORDER BY COALESCE(json_extract(clock_json,'$.anchor.at'),0) DESC LIMIT 1) AS poll_clock,(SELECT json_group_array(json(prefs_json)) FROM monitor_watches w WHERE w.number=t.number) AS watch_prefs FROM monitor_targets t WHERE EXISTS(SELECT 1 FROM monitor_watches w WHERE w.number=t.number) ORDER BY number LIMIT ?`,limit(env)).all()).results;
+ const gate=await control(env,'official_gate');let nextAt=now+MINUTE;
+ for(const target of targets){const state=parseJSON(target.state_json),dragon=isDragontopia(parseJSON(target.info_json)),last=state.pollAt||state.lastSuccessAt||0;
+  target.dueAt=Math.max(gate?.retryAt||0,dragon?nextPollAt(effectiveClock(state,parseJSON(target.poll_clock),now),last,now):last+MINUTE);
+  nextAt=Math.min(nextAt,target.dueAt);
+ }
+ return {targets,nextAt:targets.length?Math.max(now,nextAt,gate?.retryAt||0):null};
+}
+export async function runMonitor(env,{fetcher=fetch,clock=Date.now,adaptive=false}={}){
  if(!env.DB)return {skipped:'missing_database'};
- const now=clock(),lease=await q(env.DB,`INSERT INTO monitor_control(key,value,updated_at) VALUES('run',?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at WHERE monitor_control.updated_at<=? AND COALESCE(json_extract(monitor_control.value,'$.leaseUntil'),0)<=?`,JSON.stringify({leaseUntil:now+2*MINUTE}),now,now-MINUTE,now).run();
+ const now=clock(),schedule=adaptive?await monitorSchedule(env,now):null;
+ if(adaptive&&!schedule.targets.some(t=>t.dueAt<=now))return {skipped:'not_due',nextAt:schedule.nextAt};
+ const lease=await q(env.DB,`INSERT INTO monitor_control(key,value,updated_at) VALUES('run',?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at WHERE monitor_control.updated_at<=? AND COALESCE(json_extract(monitor_control.value,'$.leaseUntil'),0)<=?`,JSON.stringify({leaseUntil:now+2*MINUTE}),now,now-(adaptive?5000:MINUTE),now).run();
  if(!lease.meta?.changes)return {skipped:'already_polled'};
  try{
-  const targets=(await q(env.DB,`SELECT t.*,(SELECT json_group_array(json(prefs_json)) FROM monitor_watches w WHERE w.number=t.number) AS watch_prefs FROM monitor_targets t WHERE EXISTS(SELECT 1 FROM monitor_watches w WHERE w.number=t.number) ORDER BY number LIMIT ?`,limit(env)).all()).results;
+  const targets=adaptive?schedule.targets.filter(t=>t.dueAt<=now):(await q(env.DB,`SELECT t.*,(SELECT json_group_array(json(prefs_json)) FROM monitor_watches w WHERE w.number=t.number) AS watch_prefs FROM monitor_targets t WHERE EXISTS(SELECT 1 FROM monitor_watches w WHERE w.number=t.number) ORDER BY number LIMIT ?`,limit(env)).all()).results;
   if(!targets.length){await maintain(env,now);return {targets:0}}
-  let official,error=null;try{official=await loadOfficial(env,{force:true,fetcher,clock})}catch(e){error=safeError(e)}
-  const enrichment=await loadArkBatch(env,targets,{fetcher,clock}),byNumber=new Map();
-  for(const row of official?.records||[]){const info=officialInfo(row);if(info)byNumber.set(info.number,row)}
+  let official,error=null;try{official=await loadOfficial(env,{force:true,fast:adaptive,fetcher,clock})}catch(e){error=safeError(e)}
+  const fetchedAt=clock(); // confirmation time is response completion, not request start
+  const enrichment=await loadArkBatch(env,schedule?.targets||targets,{fetcher,clock}),byNumber=new Map(),duplicates=new Set();
+  for(const row of official?.records||[]){const info=officialInfo(row);if(info){if(byNumber.has(info.number))duplicates.add(info.number);byNumber.set(info.number,row)}}
   const changes=[];
   for(const target of targets){
-   const old=parseJSON(target.state_json),raw=byNumber.get(target.number),observation=error?{status:'unknown',error}:official.duplicates.includes(target.number)?{status:'unknown',error:'official_number_conflict'}:observationFor(raw,now);
+   const old=parseJSON(target.state_json),raw=byNumber.get(target.number),observation=error?{status:'unknown',error}:duplicates.has(target.number)?{status:'unknown',error:'official_number_conflict'}:observationFor(raw,now);
    const {state,events}=advanceState(old,observation,now),info=observation.info||parseJSON(target.info_json);
    if(isDragontopia(info)){
     const sample=observation.status==='online'?{day:observation.data.day,sourceAt:observation.sourceUpdatedAt,sessionId:observation.data.sessionId}:null;
-    const measured=observeGameDay(old.gameClock,sample,state.uiStatus==='online'&&observation.status==='online'?'online':'unknown',now);state.gameClock=measured.clock;
+    const measured=observeGameDay(old.gameClock,sample,state.uiStatus==='online'&&observation.status==='online'?'online':'unknown',fetchedAt);state.gameClock=measured.clock;
     for(const r of measured.records)changes.push(q(env.DB,'INSERT OR IGNORE INTO monitor_clock_history(number,id,kind,at,epoch,data_json) VALUES(?,?,?,?,?,?)',target.number,r.id,r.kind,r.at,measured.clock.epoch,JSON.stringify(r.data)));
    }
-   const extra=enrichment.items.get(cleanServerName(target.name));if(extra)state.ark=extra;state.arkError=enrichment.error;
+   const extra=enrichment.items.get(cleanServerName(target.name));if(extra)state.ark=extra;if(!enrichment.cached)state.arkError=enrichment.error;state.pollAt=now;
    changes.push(q(env.DB,'UPDATE monitor_targets SET name=?,info_json=?,state_json=? WHERE number=?',info.name||target.name,JSON.stringify(info),JSON.stringify(state),target.number));
    const data=state.data||{},metricStatus=state.uiStatus==='online'?'online':state.uiStatus==='offline'?'offline':'unknown';
    const signature=JSON.stringify([metricStatus,metricStatus==='online'?data.players:null,metricStatus==='online'?data.capacity:null,metricStatus==='online'?data.ping:null]);

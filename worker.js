@@ -1,3 +1,4 @@
+export {MonitorPoller} from './monitor-poller.js';
 import webpush from 'web-push';
 import {registrationAPI,cleanRegistrations} from './registration-api.js';
 import {monitorAPI,runMonitor,dispatchMonitor,monitorHash} from './server-monitor.js';
@@ -258,7 +259,7 @@ export default {
     const url = new URL(req.url);
     if(url.pathname==='/api/monitor/internal-run'){
       if(req.method!=='POST'||!env.MONITOR_WEBHOOK_KEY||req.headers.get('X-Monitor-Run')!==await monitorHash('monitor-cron|'+env.MONITOR_WEBHOOK_KEY))return json({error:'not found'},404);
-      try{return json(await runMonitor(env))}catch{return json({error:'monitor_poll_failed'},503)}
+      try{return json(await runMonitor(env,{adaptive:req.headers.get('X-Monitor-Adaptive')==='1'}))}catch{return json({error:'monitor_poll_failed'},503)}
     }
     if(url.pathname.startsWith('/api/monitor/')){
       try{return await monitorAPI(req,env,ctx)}catch{return json({error:'サーバー監視を利用できません。時間をおいて再度お試しください'},503)}

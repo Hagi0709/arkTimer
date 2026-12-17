@@ -18,7 +18,7 @@ const digest=async file=>createHash('sha256').update(await readFile(join(root,fi
 let revision='unknown';
 try{revision=execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim()}catch{}
 const hashes={};
-for(const file of ['index.html','push-client.js','data-transfer.js','install-guide.js','registration-client.js','survivor-xp-data.js','survivor-xp.js','monitor-client.js','monitor.css','sanctum-clock.js','sanctum-service.js','server-info-view.js','server-monitor.js','server-monitor-core.js','registration-data.js','registration-api.js','admin-access.js','sw.js','worker.js'])hashes[file]=await digest(file);
+for(const file of ['index.html','push-client.js','data-transfer.js','install-guide.js','registration-client.js','survivor-xp-data.js','survivor-xp.js','monitor-client.js','monitor.css','sanctum-clock.js','sanctum-service.js','monitor-poller.js','server-info-view.js','server-monitor.js','server-monitor-core.js','registration-data.js','registration-api.js','admin-access.js','sw.js','worker.js'])hashes[file]=await digest(file);
 await writeFile(join(dest,'build-info.json'),JSON.stringify({revision,hashes},null,2)+'\n');
 files.push('build-info.json');
 for(const file of await readdir(dest)){

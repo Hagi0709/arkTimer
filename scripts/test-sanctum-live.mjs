@@ -10,7 +10,7 @@ if(mode==='remove'){const r=await api('remove',{number:'6564'});assert.ok([200,4
 if(mode==='start'){const r=await api('initialize');assert.equal(r.status,200);await api('refresh')}
 let list,server;for(let i=0;i<12;i++){list=await api('list');assert.equal(list.status,200);server=list.items.find(s=>s.number==='6564');if(server?.clock&&server.lastSuccessAt&&Date.now()-server.lastSuccessAt<120000)break;await new Promise(resolve=>setTimeout(resolve,1500))}
 assert.ok(server);assert.equal(server.map,'Dragontopia_WP');assert.ok(Number.isSafeInteger(server.data.day));assert.ok(server.clock);assert.equal(server.discord,undefined);assert.equal(list.discordAvailable,undefined);
-const settings=await api('clock-settings',{number:'6564'});assert.equal(settings.status,200);assert.ok(Number.isFinite(settings.params.dayMs));
+const settings=await api('clock-settings',{number:'6564'});assert.equal(settings.status,200);assert.equal(settings.params,undefined);
 if(!server.clock.known)assert.equal(settings.time,'');
 assert.equal((await api('clock-correct',{number:'6564',requestId:randomBytes(16).toString('hex').replace(/(.{8})(.{4})(.{4})(.{4})(.{12})/,'$1-$2-$3-$4-$5'),revision:settings.revision,day:server.data.day,time:'25:00'})).status,400);
 assert.equal((await api('clock-settings',{number:'6564'})).revision,settings.revision,'invalid calibration cannot alter live state');

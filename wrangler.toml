@@ -15,6 +15,14 @@ binding = "CF_VERSION_METADATA"
 binding = "MONITOR_SELF"
 service = "ark-manager"
 
+[[durable_objects.bindings]]
+name = "MONITOR_POLLER"
+class_name = "MonitorPoller"
+
+[[migrations]]
+tag = "v1-monitor-poller"
+new_sqlite_classes = ["MonitorPoller"]
+
 [[d1_databases]]
 binding = "DB"
 database_name = "ark-manager-push"

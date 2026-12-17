@@ -1,4 +1,4 @@
-import {CLOCK_DEFAULTS,CLOCK_FRESH,isDragontopia,serverTitle,parseGameTime,effectiveClock,sanctumAt,correctClock,validateSanctumPrefs,plannedSanctumAlerts} from './sanctum-clock.js';
+import {CLOCK_FRESH,isDragontopia,serverTitle,effectiveClock,sanctumAt,correctClock,validateSanctumPrefs,plannedSanctumAlerts} from './sanctum-clock.js';
 const read=(text,fallback={})=>{try{return JSON.parse(text)}catch{return fallback}},q=(db,sql,...values)=>db.prepare(sql).bind(...values);
 const json=(body,status=200)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store'}});
 const hash=async value=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))),b=>b.toString(16).padStart(2,'0')).join('');
@@ -40,7 +40,7 @@ export async function sanctumAPI(path,body,env,watch,owner,now){
  const state=read(watch.state_json),current=read(watch.clock_json),number=watch.number;
  if(path==='clock-settings'){
   const model=effectiveClock(state,current,now),position=sanctumAt(model,now),minute=position.known?Math.floor(position.minute):null;
-  return json({ok:true,revision:current.revision||0,day:position.day??state.data?.day??null,time:minute===null?'':String(Math.floor(minute/60)).padStart(2,'0')+':'+String(minute%60).padStart(2,'0'),params:model.params});
+  return json({ok:true,revision:current.revision||0,day:position.day??state.data?.day??null,time:minute===null?'':String(Math.floor(minute/60)).padStart(2,'0')+':'+String(minute%60).padStart(2,'0')});
  }
  if(path==='sanctum-preferences'){
   let flags;try{flags=validateSanctumPrefs(body.flags)}catch(e){return json({error:e.message},400)}
@@ -53,13 +53,12 @@ export async function sanctumAPI(path,body,env,watch,owner,now){
  if(typeof body.requestId!=='string'||!/^[-a-f0-9]{36}$/.test(body.requestId))return json({error:'補正操作を確認してください'},400);
  if(current.requestId===body.requestId)return json({ok:true});
  if(body.revision!==(current.revision||0))return json({error:'補正情報が更新されています。開き直してください'},409);
- if(body.reset!==true&&(state.uiStatus!=='online'||!state.lastSuccessAt||now-state.lastSuccessAt>CLOCK_FRESH||!state.sourceUpdatedAt||now-state.sourceUpdatedAt>CLOCK_FRESH||state.gameClock?.available===false))return json({error:'最新のサーバー情報を取得してから時刻を補正してください'},409);
- let user,events=[];
+ if((state.uiStatus!=='online'||!state.lastSuccessAt||now-state.lastSuccessAt>CLOCK_FRESH||!state.sourceUpdatedAt||now-state.sourceUpdatedAt>CLOCK_FRESH||state.gameClock?.available===false))return json({error:'最新のサーバー情報を取得してから時刻を補正してください'},409);
+ let user;
  try{
-  if(body.reset===true)user={params:{...CLOCK_DEFAULTS},revision:(current.revision||0)+1,requestId:body.requestId,paramsAt:now};
-  else ({user,events}=correctClock(current,state.gameClock,body,now));
+  ({user}=correctClock(current,state.gameClock,body,now));
  }catch(e){return json({error:e.message},400)}
- const value=JSON.stringify(user),guard={owner,number,column:'clock_json',value},changed={...watch,clock_json:value},records=[{kind:body.reset?'reset':'manual',at:now,data:{day:body.day??null,time:body.time??null,params:user.params}},...events.map(e=>({kind:e.type+'_observed',at:e.at,data:e}))];
+ const value=JSON.stringify(user),guard={owner,number,column:'clock_json',value},changed={...watch,clock_json:value},records=[{kind:'manual',at:now,data:{day:body.day??null,time:body.time??null}}];
  const statements=[q(env.DB,'UPDATE monitor_watches SET clock_json=?,updated_at=? WHERE owner=? AND number=? AND clock_json=?',value,now,owner,number,watch.clock_json)];
  for(const [i,record] of records.entries())statements.push(q(env.DB,`INSERT OR IGNORE INTO monitor_clock_history(number,id,owner,kind,at,epoch,data_json) SELECT ?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM monitor_watches WHERE owner=? AND number=? AND clock_json=?)`,number,owner+':'+body.requestId+':'+i,owner,record.kind,record.at,state.gameClock?.epoch||0,JSON.stringify(record.data),owner,number,value));
  statements.push(...await sanctumPlanStatements(env,[changed],now,guard));

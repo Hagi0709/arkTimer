@@ -89,8 +89,8 @@ test('ARK Status names are batch queried, numeric-key responses accepted, 429 re
  const env={...setup(t),ARK_STATUS_API_KEY:'test-only-key'};let count=0;
  const fetcher=async(url,opts)=>{count++;assert.equal(url,'https://arkstatus.com/api/v1/servers/batch');assert.deepEqual(JSON.parse(opts.body),{names:[row().Name]});assert.equal(opts.headers['X-API-Key'],'test-only-key');return Response.json({data:{0:{id:11310023827,name:row().Name,stats_7d:{uptime:99.8}},_from_cache:true}})};
  const result=await loadArkBatch(env,[{name:row().Name}],{fetcher,clock:()=>NOW});assert.equal(result.items.get(row().Name).id,'11310023827');assert.equal(result.items.get(row().Name).uptime7d,99.8);
- await loadArkBatch(env,[{name:row().Name}],{fetcher:async()=>Response.json({retry_after:120},{status:429}),clock:()=>NOW});
- const gated=await loadArkBatch(env,[{name:row().Name}],{fetcher,clock:()=>NOW+MINUTE});assert.equal(gated.available,false);assert.equal(count,1);
+ await loadArkBatch(env,[{name:row().Name}],{fetcher:async()=>Response.json({retry_after:120},{status:429}),clock:()=>NOW+MINUTE});
+ const gated=await loadArkBatch(env,[{name:row().Name}],{fetcher,clock:()=>NOW+2*MINUTE});assert.equal(gated.available,false);assert.equal(count,1);
 });
 test('Webhook encryption, no URL in API responses, edit in place and deleted message recreation',async t=>{
  const env=setup(t),hook='https://discord.com/api/webhooks/123456789012345678/'+'x'.repeat(65);assert.equal(validWebhook(hook+'.evil.test'),null);assert.equal(validWebhook('https://evil.test/api/webhooks/123/'+'x'.repeat(65)),null);

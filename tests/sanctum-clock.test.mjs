@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {D1} from './d1.mjs';
-import {CLOCK_DEFAULTS as P,CLOCK_FRESH,MS_MINUTE as M,isDragontopia,serverTitle,parseGameTime,phaseAt,minuteAtPhase,gamePosition,gameInstant,observeGameDay,effectiveClock,sanctumAt,windowForDay,correctClock,validateClockParams,validateSanctumPrefs,plannedSanctumAlerts} from '../sanctum-clock.js';
+import {DRAGONTOPIA_HOUR_DURATION,DAY_DURATION,HOUR_CUMULATIVE,SANCTUM_OPEN_MINUTE,pollInterval,nextPollAt,secondsAtMinute,minuteAtSeconds,CLOCK_DEFAULTS as P,CLOCK_FRESH,MS_MINUTE as M,isDragontopia,serverTitle,parseGameTime,phaseAt,minuteAtPhase,gamePosition,gameInstant,observeGameDay,effectiveClock,sanctumAt,windowForDay,correctClock,validateSanctumPrefs,plannedSanctumAlerts} from '../sanctum-clock.js';
 import {serverCardValues,cardMarkup,timeText,countdownText,scheduleText,parseJstDateTime} from '../server-info-view.js';
 import {monitorAPI,runMonitor,monitorHash} from '../server-monitor.js';
 import {sanctumDeliveryAllowed} from '../sanctum-service.js';
@@ -17,48 +17,55 @@ async function call(env,path,body={},at=NOW){const response=await monitorAPI(new
 async function seeded(t){const env=setup(t);await call(env,'add',{number:'6564'});await runMonitor(env,{clock:()=>NOW,fetcher:async()=>Response.json([row(),row('7777')])});return env}
 const sql=(env,query,...values)=>env.DB.sql.prepare(query).get(...values);
 
-test('initial 90.2 minute day, 451 minute cycle and close-minus-134-minute prior match requested countdown',()=>{
- const clock=effectiveClock(state(),manual(),NOW),s=sanctumAt(clock,NOW);assert.equal(s.known,true);assert.equal(s.day,104);assert.equal(s.open,false);assert.equal(countdownText(s.opensAt-NOW),'00:46:24');assert.equal(s.closesAt-s.opensAt,134*M);assert.equal(windowForDay(clock,111).closesAt-s.closesAt,451*M);
- assert.equal(sanctumAt(clock,s.opensAt).known,false,'stale snapshot must expire even if the mathematical window exists');
- const fresh={...clock,validUntil:NOW+10*P.dayMs};assert.equal(sanctumAt(fresh,s.opensAt).open,true);assert.equal(sanctumAt(fresh,s.closesAt-1).open,true);assert.equal(sanctumAt(fresh,s.closesAt).open,false);assert.equal(sanctumAt(fresh,s.closesAt).closeDay,111);
+test('fixed 24-hour measurements sum exactly, switch rates and invert across multiple days',()=>{
+ assert.equal(DRAGONTOPIA_HOUR_DURATION.length,24);close(DAY_DURATION,6477.46,.000001);close(P.dayMs,DAY_DURATION*1000);
+ const anchor={day:104,minute:0,at:NOW};
+ for(let h=0;h<24;h++){close(secondsAtMinute(h*60),HOUR_CUMULATIVE[h]);close(gameInstant(anchor,104,h*60+30)-gameInstant(anchor,104,h*60),DRAGONTOPIA_HOUR_DURATION[h]*500,.001);close(minuteAtSeconds(secondsAtMinute(h*60+30)),h*60+30)}
+ for(const delta of [-3,-1,0,1,3,30])for(const minute of [0,30,359,360,705,1080,1439]){const t=gameInstant(anchor,104+delta,minute),p=gamePosition(anchor,t);assert.equal(p.day,104+delta);close(p.minute,minute,.0001)}
+ close(gamePosition(anchor,NOW+P.dayMs).minute,0,.0001);assert.equal(gamePosition(anchor,NOW+P.dayMs).day,105);
+ assert.equal(parseGameTime('24:00'),null);assert.equal(parseGameTime('06:55'),415);
 });
-test('manual HH:mm is exact, midnight rollover and unequal day/night speeds are invertible',()=>{
- const u=manual(104,'14:30'),clock=effectiveClock(state(),u,NOW);assert.equal(timeText(sanctumAt(clock,NOW).minute),'14:30');
- const p={...P,daySpeed:2,nightSpeed:.7,profileExplicit:true};for(const minute of [0,30,359,360,690,1080,1439])close(minuteAtPhase(phaseAt(minute,p),p),minute,.0001);
- const anchor={day:104,minute:870,at:NOW};const instant=gameInstant(anchor,105,0,p),position=gamePosition(anchor,instant+.1,p);assert.equal(position.day,105);close(position.minute,0,.01);
- const measured=effectiveClock(state(),{...u,params:p},NOW);const window=windowForDay(measured,106);close(gamePosition(anchor,window.opensAt,p).minute,690,.001);assert.equal(gamePosition(anchor,window.opensAt,p).day,104);
- assert.equal(parseGameTime('24:00'),null);assert.equal(parseGameTime('14:30'),870);assert.throws(()=>validateClockParams({sunrise:0,sunset:0}));
+test('opening is Day before multiple of five at 11:45, closing at following midnight',()=>{
+ const clock={...effectiveClock(state(),manual(),NOW),validUntil:NOW+10*P.dayMs},w=windowForDay(clock,106);
+ assert.equal(SANCTUM_OPEN_MINUTE,705);close(w.opensAt-NOW,secondsAtMinute(705)*1000,.001);close(w.closesAt-NOW,2*P.dayMs,.001);
+ assert.equal(sanctumAt(clock,w.opensAt-1).open,false);assert.equal(sanctumAt(clock,w.opensAt).open,true);assert.equal(sanctumAt(clock,w.closesAt-1).open,true);assert.equal(sanctumAt(clock,w.closesAt).open,false);
+ close(windowForDay(clock,111).closesAt-w.closesAt,5*P.dayMs,.001);
 });
-test('no invented phase before first rollover; source and fetch midpoint plus lag are retained and duplicates omitted',()=>{
- let c=null,records=[];const initial=NOW-3*P.dayMs;for(let i=0;i<280;i++){const source=initial+i*M,day=103+Math.floor((source-initial+30*1000)/P.dayMs),r=observeGameDay(c,{day,sourceAt:source,sessionId:'a'},'online',source+2*M);c=r.clock;records.push(...r.records)}
- const changes=records.filter(r=>r.kind==='day_change');assert.ok(changes.length>=3);for(const r of changes){assert.equal(r.data.estimatedAt,(r.data.beforeFetchedAt+r.data.afterFetchedAt)/2);assert.equal(r.data.sourceMidpoint,(r.data.beforeSourceAt+r.data.afterSourceAt)/2);assert.equal(r.data.estimatedAt-r.data.sourceMidpoint,2*M)}
- assert.ok(Math.abs(c.dayMs-P.dayMs)<=M);assert.ok(c.periodSamples.length>=2);assert.equal(observeGameDay(c,c.observation,'online',c.observation.fetchedAt).records.length,0);
- assert.equal(effectiveClock(state(),{},NOW).known,false);assert.equal(effectiveClock({...state(),gameClock:c,lastSuccessAt:c.observation.fetchedAt,sourceUpdatedAt:c.observation.sourceAt},{},c.observation.fetchedAt).known,true);
+test('60/15/5 second polling uses REAL boundary distance and keeps overdue boundary pinned',()=>{
+ const end=NOW+10*M,model={known:true,nextMidnightAt:end};
+ assert.equal(pollInterval(model,NOW),60000);assert.equal(pollInterval(model,end-5*M),15000);assert.equal(pollInterval(model,end-M),5000);assert.equal(pollInterval(model,end+5*M),5000);assert.equal(pollInterval(model,end+5*M+1),60000);
+ assert.equal(nextPollAt(model,end-5*M-10000,end-5*M-10000),end-5*M);
+ const anchor=manual(104,'23:59'),s=state();let clock=effectiveClock(s,anchor,NOW);const predicted=clock.nextMidnightAt;
+ s.lastSuccessAt=predicted+10000;s.gameClock.observation.sourceAt=predicted+10000;
+ clock=effectiveClock(s,anchor,predicted+10000);assert.equal(clock.nextMidnightAt,predicted);assert.equal(pollInterval(clock,predicted+10000),5000);
+ s.lastSuccessAt=predicted+5*M+1;s.gameClock.observation.sourceAt=s.lastSuccessAt;assert.equal(effectiveClock(s,anchor,s.lastSuccessAt).reason,'prediction_overdue');
 });
-test('outage/unknown, session changes, skipped days and rollback invalidate phase without assuming time keeps advancing',()=>{
+test('source midpoint synchronizes anchor, records fetch bracket, returns to normal and never learns rates',()=>{
+ let c=observeGameDay(null,{day:104,sourceAt:NOW,sessionId:'a'},'online',NOW).clock;
+ const result=observeGameDay(c,{day:105,sourceAt:NOW+5000,sessionId:'a'},'online',NOW+5000),r=result.records[0];
+ assert.equal(r.data.estimatedAt,NOW+2500);assert.equal(r.data.beforeFetchedAt,NOW);assert.equal(r.data.afterFetchedAt,NOW+5000);assert.equal(result.clock.anchor.at,NOW+2500);assert.equal(result.clock.anchor.uncertaintyMs,2500);assert.equal(result.clock.lastSyncAt,NOW+5000);
+ const s={...state(105,NOW+5000),gameClock:result.clock},model=effectiveClock(s,{},NOW+5000);assert.equal(pollInterval(model,NOW+5000),60000);assert.equal(model.params.dayMs,P.dayMs);assert.equal(result.clock.dayMs,undefined);
+ assert.equal(observeGameDay(result.clock,{day:105,sourceAt:NOW+5000,sessionId:'a'},'online',NOW+10000).records.length,0);
+ const fallback=observeGameDay(c,{day:105,sourceAt:NOW+2000,sourceTrusted:false,sessionId:'a'},'online',NOW+5000);assert.equal(fallback.clock.anchor.at,NOW+2500);
+});
+test('outage, API failure, session change, skipped days and rollback require resynchronization',()=>{
  const original=state(),u=manual();assert.equal(effectiveClock(original,u,NOW).known,true);
- const missing=observeGameDay(original.gameClock,null,'unknown',NOW+M);assert.equal(effectiveClock({...original,gameClock:missing.clock},u,NOW+M).known,false);
+ const missing=observeGameDay(original.gameClock,null,'unknown',NOW+M);assert.equal(effectiveClock({...original,gameClock:missing.clock},u,NOW+M).known,false);assert.equal(missing.clock.lastNormalAt,NOW);
  const recovery=observeGameDay(missing.clock,{day:104,sourceAt:NOW+2*M,sessionId:'session-a'},'online',NOW+2*M);assert.equal(effectiveClock({...state(104,NOW+2*M),gameClock:recovery.clock},u,NOW+2*M).known,false);
- const rollback=observeGameDay(original.gameClock,{day:100,sourceAt:NOW+M,sessionId:'session-a'},'online',NOW+M);assert.equal(rollback.clock.era,1);assert.ok(rollback.records.some(r=>r.kind==='day_rollback'));assert.equal(rollback.clock.anchor,null);
- const changed=observeGameDay(original.gameClock,{day:104,sourceAt:NOW+M,sessionId:'different'},'online',NOW+M);assert.equal(changed.clock.epoch,1);
+ const next=observeGameDay(recovery.clock,{day:105,sourceAt:NOW+3*M,sessionId:'session-a'},'online',NOW+3*M);assert.equal(effectiveClock({...state(105,NOW+3*M),gameClock:next.clock},u,NOW+3*M).known,true);
+ const rollback=observeGameDay(original.gameClock,{day:100,sourceAt:NOW+M,sessionId:'session-a'},'online',NOW+M);assert.equal(rollback.clock.era,1);assert.equal(rollback.clock.anchor,null);
+ assert.equal(observeGameDay(original.gameClock,{day:104,sourceAt:NOW+M,sessionId:'different'},'online',NOW+M).clock.epoch,1);
  assert.equal(observeGameDay(original.gameClock,{day:109,sourceAt:NOW+M,sessionId:'session-a'},'online',NOW+M).clock.anchor,null);
  assert.equal(effectiveClock(original,u,NOW+CLOCK_FRESH+1).known,false);
 });
-test('multiple independent manual points can fit daylight speed; auto OFF preserves manual parameters',()=>{
- const actual={...P,daySpeed:2,nightSpeed:1},a={day:103,minute:0,at:NOW-P.dayMs},at=gameInstant(a,104,900,actual),points=[{...a,epoch:0},{day:104,minute:0,at:NOW,epoch:0}],samples=[360,720].map(minute=>({day:103,minute,at:gameInstant(a,103,minute,actual),epoch:0}));
- const u={...manual(104,'15:00',at),samples:[...samples,{day:104,minute:900,at,epoch:0}]},s={...state(104,at),gameClock:{...state(104,at).gameClock,points}};
- const fitted=effectiveClock(s,u,at);assert.equal(fitted.params.profileMeasured,true);close(fitted.params.nightSpeed,.5,.001);
- const off=effectiveClock({...s,gameClock:{...s.gameClock,dayMs:100*M,learnedAt:at}}, {...u,params:{...P,autoCorrect:false}},at);assert.equal(off.params.dayMs,P.dayMs);assert.equal(off.params.profileMeasured,undefined);
-});
-test('actual window records override their cycle and paired observations learn duration',()=>{
- const s=state(),open=NOW+46.4*M,closeAt=NOW+180.4*M,later=closeAt+M;
- const result=correctClock({},s.gameClock,{day:106,time:'00:20',requestId:uuid,openObservedAt:open,closeObservedAt:closeAt},later);
- assert.equal(result.events.length,2);close(result.user.durationMs,134*M);const clock=effectiveClock(state(106,later),result.user,later),window=windowForDay(clock,106);assert.equal(window.opensAt,open);assert.equal(window.closesAt,closeAt);
- assert.throws(()=>correctClock({},s.gameClock,{day:104,time:'12:00',openObservedAt:NOW+10*M},NOW));
+test('legacy learned/manual rate settings cannot change fixed table; newer midnight wins over manual',()=>{
+ const u={...manual(104,'14:30'),params:{dayMs:1,daySpeed:100,autoCorrect:false},durationMs:1,events:[]},s=state();
+ assert.equal(effectiveClock(s,u,NOW).params.dayMs,P.dayMs);assert.equal(timeText(effectiveClock(s,u,NOW).minute),'14:30');
+ s.gameClock.anchor={day:105,minute:0,at:NOW+M,epoch:0};s.gameClock.observation={day:105,sourceAt:NOW+M};s.lastSuccessAt=NOW+M;assert.equal(effectiveClock(s,u,NOW+M).anchor.source,undefined);assert.equal(effectiveClock(s,u,NOW+M).day,105);
 });
 test('simple card fields, generic maps omit clock, Japanese schedules show date changes and unknown is 取得中',()=>{
  const server={number:'6564',name:'NA-PVE-Dragontopia6564',map:'Dragontopia_WP',status:'online',lastSuccessAt:NOW,sourceUpdatedAt:NOW,metricsCurrent:true,data:{players:51,capacity:100,day:104},clock:effectiveClock(state(),manual(),NOW)};
- const v=serverCardValues(server,NOW);assert.equal(v.title,'Dragontopia 6564');assert.equal(v.time,'00:00');assert.equal(v.countdown,'00:46:24');assert.equal(v.sanctumState,'閉鎖中');assert.equal(v.players,'51');
+ const v=serverCardValues(server,NOW);assert.equal(v.title,'Dragontopia 6564');assert.equal(v.time,'00:00');assert.equal(v.countdown,countdownText(secondsAtMinute(705)*1000));assert.equal(v.sanctumState,'閉鎖中');assert.equal(v.players,'51');
  const markup=cardMarkup(server);assert.doesNotMatch(markup,/Ping|稼働率|バージョン|リージョン|空き|転送|周期|計測/);assert.match(markup,/エレメント・サンクタム/);
  const generic={...server,map:'FutureMap_WP'};assert.doesNotMatch(cardMarkup(generic),/ゲーム内|サンクタム|data-action="clock"/);assert.equal(serverCardValues(generic,NOW).dragon,false);
  assert.equal(serverCardValues({...server,status:'unknown'},NOW).statusLabel,'取得中');assert.equal(serverCardValues({...server,clock:{known:false}},NOW).countdown,'—:—:—');assert.equal(serverCardValues(server,NOW+CLOCK_FRESH+1).time,'—:—');
@@ -74,7 +81,7 @@ test('clock correction persists history idempotently, protects other owners and 
  assert.equal((await call(env,'clock-correct',payload)).status,200);let s=(await call(env,'list')).body.items[0];assert.equal(timeText(sanctumAt(s.clock,NOW).minute),'14:30');
  assert.equal((await call(env,'clock-correct',payload)).status,200);assert.equal(sql(env,'SELECT count(*) AS n FROM monitor_clock_history WHERE owner!=?', '').n,1);
  assert.equal((await call(env,'clock-correct',{...payload,token:other})).status,404);assert.equal((await call(env,'clock-correct',{...payload,requestId:'22222222-2222-4222-8222-222222222222'})).status,409);
- assert.equal((await call(env,'clock-correct',{...payload,revision:1,requestId:'33333333-3333-4333-8333-333333333333',reset:true})).status,200);assert.equal((await call(env,'list')).body.items[0].clock.known,false);
+ assert.equal((await call(env,'clock-settings',{number:'6564'})).body.params,undefined);
 });
 test('forecast alerts move on correction, retain sent IDs and vanish on unknown; timer sync does not cancel them',async t=>{
  const env=await seeded(t),owner=await monitorHash(token);env.DB.sql.prepare('INSERT INTO subscribers(id,endpoint,subscription,updated_at,sync_revision) VALUES(?,?,?,?,?)').run(owner,'https://push.example.test',JSON.stringify({endpoint:'https://push.example.test',keys:{p256dh:'B'.repeat(87),auth:'A'.repeat(22)}}),NOW,1);
@@ -116,13 +123,13 @@ test('advertised day disagreement is retained as one audit event and suppresses 
 test('actual timestamps are explicitly JST, invalid observations are rejected and all ten flags remain distinct',()=>{
  assert.equal(parseJstDateTime('2026-12-17T23:00'),Date.parse('2026-12-17T14:00:00Z'));assert.equal(parseJstDateTime('2026-12-17T23:00:00'),Date.parse('2026-12-17T14:00:00Z'));assert.throws(()=>parseJstDateTime('invalid'));
  const flags=validateSanctumPrefs({open60:true,close60:true});assert.equal(Object.keys(flags).length,10);assert.equal(flags.open60,true);assert.equal(flags.close60,true);assert.throws(()=>validateSanctumPrefs({open0:1}));
- assert.throws(()=>correctClock({},state().gameClock,{day:104,time:'12:00',openObservedAt:NOW-M,closeObservedAt:NOW-2*M},NOW));
+ assert.throws(()=>correctClock({},state().gameClock,{day:104,time:'25:00'},NOW));
 });
 test('cached day snapshots keep the last fetch bracket separate from the last source timestamp',()=>{
  let c=observeGameDay(null,{day:104,sourceAt:NOW,sessionId:'a'},'online',NOW).clock;
  c=observeGameDay(c,{day:104,sourceAt:NOW,sessionId:'a'},'online',NOW+M).clock;
  const result=observeGameDay(c,{day:105,sourceAt:NOW+1.5*M,sessionId:'a'},'online',NOW+2*M),record=result.records.find(r=>r.kind==='day_change');
- assert.equal(record.data.beforeFetchedAt,NOW+M);assert.equal(record.data.beforeSourceAt,NOW);assert.equal(record.data.estimatedAt,NOW+1.5*M);assert.equal(record.data.sourceMidpoint,NOW+.75*M);
+ assert.equal(record.data.beforeFetchedAt,NOW+M);assert.equal(record.data.beforeSourceAt,NOW);assert.equal(record.data.fetchedMidpoint,NOW+1.5*M);assert.equal(record.data.estimatedAt,NOW+.75*M);assert.equal(record.data.sourceMidpoint,NOW+.75*M);
 });
 test('16 Dragontopia servers with all notification offsets fit a batched D1 invocation',async t=>{
  const env=setup(t),rows=Array.from({length:16},(_,i)=>row(String(6600+i))),flags=Object.fromEntries(['open','close'].flatMap(type=>[60,30,10,5,0].map(offset=>[type+offset,true])));
@@ -134,5 +141,5 @@ test('a calibration made while unavailable cannot start a clock that advances th
  const env=await seeded(t),s=JSON.parse(sql(env,'SELECT state_json FROM monitor_targets WHERE number=?','6564').state_json);s.uiStatus='unknown';env.DB.sql.prepare('UPDATE monitor_targets SET state_json=? WHERE number=?').run(JSON.stringify(s),'6564');
  assert.equal((await call(env,'clock-correct',{number:'6564',revision:0,requestId:uuid,day:104,time:'14:30'})).status,409);
  assert.equal(sql(env,'SELECT clock_json FROM monitor_watches WHERE number=?','6564').clock_json,'{}');
- assert.equal((await call(env,'clock-correct',{number:'6564',revision:0,requestId:uuid,reset:true})).status,200);
+ assert.equal((await call(env,'clock-correct',{number:'6564',revision:0,requestId:uuid,reset:true})).status,409);
 });
