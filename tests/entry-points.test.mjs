@@ -15,6 +15,9 @@ for (const path of ['/', '/arkTimer/']) test(path + 'から通知設定・デー
     assert.ok(resolved.pathname.startsWith(path), resolved.href);
     assert.ok(existsSync('.' + resolved.pathname.slice(path.length - 1)), source);
   }
+  for(const file of ['monitor-client.js','server-info-view.js'])for(const match of readFileSync(file,'utf8').matchAll(/from\s+'(\.\/[^']+)'/g)){
+    const source=new URL(match[1],new URL(file,base));assert.ok(source.pathname.startsWith(path));assert.ok(existsSync('.'+source.pathname.slice(path.length-1)));
+  }
   const manifestURL = new URL(manifestPath, base);
   assert.equal(new URL(manifest.start_url, manifestURL).pathname, path);
   assert.equal(new URL(manifest.scope, manifestURL).pathname, path);

@@ -107,14 +107,14 @@ test('ambiguous Discord creation never blindly reposts and 429 delays further re
  let count=0;const fail=async()=>{count++;throw Error('timeout')};await runDiscord(env,{fetcher:fail,clock:()=>NOW});await runDiscord(env,{fetcher:fail,clock:()=>NOW+10*MINUTE});assert.equal(count,1);
  await call(env,'discord-recreate',{number:'6564'});await runDiscord(env,{fetcher:async()=>{count++;return Response.json({retry_after:125},{status:429})},clock:()=>NOW+11*MINUTE});await runDiscord(env,{fetcher:fail,clock:()=>NOW+12*MINUTE});assert.equal(count,2);
 });
-test('16 target first-time Discord updates and hourly maintenance stay below Free D1 invocation budget',async t=>{
+test('16 target processing stays below Free D1 budget and stored Discord flags never send from Cron',async t=>{
  const env=setup(t),rows=Array.from({length:16},(_,i)=>row(String(6500+i))),hook='https://discord.com/api/webhooks/123456789012345678/'+'x'.repeat(65),cipher=await sealWebhook(env,hook);
  for(const [i,r] of rows.entries()){const owner=String(i).padStart(64,'0'),info=officialInfo(r);await stmt(env,`INSERT INTO monitor_targets(number,name,info_json,created_at) VALUES(?,?,?,?)`,info.number,info.name,JSON.stringify(info),NOW).run();await stmt(env,`INSERT INTO monitor_watches(owner,number,position,prefs_json,created_at,updated_at) VALUES(?,?,?,?,?,?)`,owner,info.number,0,JSON.stringify({...DEFAULT_PREFS,discord:true}),NOW,NOW).run();await stmt(env,'INSERT INTO monitor_discord(owner,ciphertext,updated_at) VALUES(?,?,?)',owner,cipher,NOW).run()}
  let queries=0,inBatch=false;const originalPrepare=env.DB.prepare.bind(env.DB),originalBatch=env.DB.batch.bind(env.DB);
  env.DB.prepare=sql=>{const s=originalPrepare(sql);for(const method of ['run','all','first']){const original=s[method].bind(s);s[method]=async(...args)=>{if(!inBatch)queries++;return original(...args)}}return s};
  env.DB.batch=async statements=>{queries++;inBatch=true;try{return await originalBatch(statements)}finally{inBatch=false}};
- await runMonitor(env,{clock:()=>NOW,fetcher:async(url,opts)=>{assert.equal(opts.redirect,'manual');return String(url).includes('arkdedicated')?Response.json(rows):Response.json({id:'987654321098765432'})}});
- assert.ok(queries<45,'D1 calls: '+queries);assert.equal(env.DB.sql.prepare("SELECT count(*) AS n FROM monitor_watches WHERE discord_state='ready'").get().n,16);
+ await runMonitor(env,{clock:()=>NOW,fetcher:async(url,opts)=>{assert.equal(opts.redirect,'manual');assert.ok(String(url).includes('arkdedicated'));return Response.json(rows)}});
+ assert.ok(queries<45,'D1 calls: '+queries);assert.equal(env.DB.sql.prepare("SELECT count(*) AS n FROM monitor_watches WHERE discord_state='ready'").get().n,0);
 });
 test('Cron dispatch uses a separate authenticated invocation and private route rejects public requests',async t=>{
  const env=setup(t);assert.equal((await worker.fetch(new Request('https://ark.test/api/monitor/internal-run',{method:'POST'}),env)).status,404);

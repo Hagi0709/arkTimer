@@ -1,6 +1,7 @@
 import webpush from 'web-push';
 import {registrationAPI,cleanRegistrations} from './registration-api.js';
 import {monitorAPI,runMonitor,dispatchMonitor,monitorHash} from './server-monitor.js';
+import {sanctumDeliveryAllowed} from './sanctum-service.js';
 
 const DAY = 86400000;
 const MAX_ATTEMPTS = 8;
@@ -199,9 +200,12 @@ export async function runScheduled(env, { send = sendPush, clock = Date.now } = 
       AND cancelled_at IS NULL AND next_attempt_at<=? AND (lease_until IS NULL OR lease_until<=?)`,
     lease, clock() + 120000, clock(), id, clock(), clock()).run();
     if (!claimed.meta?.changes) return;
-    const alert = await statement(env.DB, `SELECT a.*,s.subscription FROM alerts a JOIN subscribers s ON s.id=a.subscriber_id
+    const alert = await statement(env.DB, `SELECT a.*,s.subscription,w.clock_json AS monitor_clock_json,w.sanctum_prefs_json AS monitor_prefs_json,t.state_json AS monitor_state_json,t.info_json AS monitor_info_json FROM alerts a JOIN subscribers s ON s.id=a.subscriber_id
+      LEFT JOIN monitor_watches w ON a.category='sanctum' AND w.owner=a.subscriber_id AND w.number=a.scope_key
+      LEFT JOIN monitor_targets t ON t.number=w.number
       WHERE a.id=? AND a.lease_token=? AND a.cancelled_at IS NULL AND s.invalidated_at IS NULL`, id, lease).first();
     if (!alert) return;
+    if(!sanctumDeliveryAllowed(alert,clock())){await statement(env.DB,'UPDATE alerts SET cancelled_at=?,lease_until=NULL,lease_token=NULL WHERE id=? AND lease_token=?',clock(),id,lease).run();return;}
     if (alert.expires_at <= clock()) {
       await statement(env.DB, `UPDATE alerts SET failed_at=?,last_error='expired',lease_until=NULL,lease_token=NULL
         WHERE id=? AND lease_token=?`, clock(), id, lease).run();
@@ -270,7 +274,7 @@ export default {
       }
     }
     const response = await env.ASSETS.fetch(req);
-    if (['/', '/index.html', '/push-client.js', '/data-transfer.js', '/install-guide.js', '/registration-client.js', '/survivor-xp-data.js', '/survivor-xp.js', '/monitor-client.js', '/monitor.css', '/sw.js', '/build-info.json'].includes(url.pathname)) {
+    if (['/', '/index.html', '/push-client.js', '/data-transfer.js', '/install-guide.js', '/registration-client.js', '/survivor-xp-data.js', '/survivor-xp.js', '/monitor-client.js', '/monitor.css', '/sanctum-clock.js', '/server-info-view.js', '/sw.js', '/build-info.json'].includes(url.pathname)) {
       const fresh = new Response(response.body, response);
       fresh.headers.set('cache-control', 'no-cache');
       return fresh;

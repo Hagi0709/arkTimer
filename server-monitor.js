@@ -1,4 +1,6 @@
 import {MINUTE,HOUR,DAY,FRESH,PERIODS,parseJSON,numeric,cleanServerName,officialInfo,officialCatalog,observationFor,advanceState,DEFAULT_PREFS,validPrefs,notificationKinds,emptyBucket,aggregatePoints,bucketStats,patterns,predictOutage} from './server-monitor-core.js';
+import {isDragontopia,serverTitle,observeGameDay,sanctumAt} from './sanctum-clock.js';
+import {clockPublic,sanctumFlags,sanctumAPI,reconcileSanctum} from './sanctum-service.js';
 const OFFICIAL='https://cdn2.arkdedicated.com/servers/asa/officialserverlist.json',ARK='https://arkstatus.com/api/v1';
 const q=(db,sql,...values)=>db.prepare(sql).bind(...values);
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store'}});
@@ -63,15 +65,14 @@ function publicTarget(target,watch,now){
   actualUptimeSeconds:null,arkStatusId:ark?.id??state.ark?.id??null,uptime7d:ark?.uptime7d??null,
   observedRates:state.historyRates&&now-state.historyRates.through<=2*HOUR?state.historyRates:null,
   enrichment:{available:!!ark,error:state.arkError||null,lastSuccessAt:state.ark?.at??null},
-  sources:['Studio Wildcard',...(ark?['ARK Status']:[])],prefs,position:watch.position,
-  discord:{messageId:watch.discord_message_id||null,state:watch.discord_state,error:watch.discord_error||null},
+  sources:['Studio Wildcard',...(ark?['ARK Status']:[])],prefs:{...prefs,discord:false,discordDown:false,discordUp:false},position:watch.position,
+  clock:clockPublic(info,state,watch,now),sanctumPrefs:sanctumFlags(watch),
   updatedAt:now};
 }
 async function ownerWatches(env,owner){return (await q(env.DB,`SELECT w.*,t.name,t.info_json,t.state_json,t.created_at AS target_created_at FROM monitor_watches w JOIN monitor_targets t ON t.number=w.number WHERE w.owner=? ORDER BY w.position,w.created_at`,owner).all()).results}
 async function ownerList(env,owner,now){
- const rows=await ownerWatches(env,owner),hook=await q(env.DB,'SELECT owner,invalid FROM monitor_discord WHERE owner=?',owner).first();
- return {ok:true,items:rows.map(row=>publicTarget({...row,created_at:row.target_created_at},row,now)),discordConfigured:!!hook&&!hook.invalid,
-  discordAvailable:!!env.MONITOR_WEBHOOK_KEY,arkStatusConfigured:!!env.ARK_STATUS_API_KEY,maxTargets:limit(env),serverTime:now};
+ const rows=await ownerWatches(env,owner);
+ return {ok:true,items:rows.map(row=>publicTarget({...row,created_at:row.target_created_at},row,now)),arkStatusConfigured:!!env.ARK_STATUS_API_KEY,maxTargets:limit(env),serverTime:now};
 }
 async function history(env,number,period,now){
  const span=PERIODS[period]??DAY,start=now-span,rawStart=span>2*DAY?Math.ceil((now-2*DAY)/HOUR)*HOUR:start;
@@ -104,18 +105,9 @@ export async function dispatchMonitor(env,options={}){
  return runMonitor(env,options);
 }
 export function discordEmbed(target,now){
- const state=parseJSON(target.state_json),info=parseJSON(target.info_json),s=publicTarget(target,{prefs_json:'{}',position:0,discord_state:'ready'},now),d=s.data||{};
- const status=s.status==='online'?(d.free===0?'満員':'オンライン'):s.status==='offline'?'オフライン':s.status==='checking'?'確認中':'取得不能';
- const color=s.status==='online'?(d.free===0?0xf0a33a:0x55c890):s.status==='offline'?0xe66565:0x8593a4;
- const number=v=>v===null||v===undefined?'未取得':String(v),live=s.metricsCurrent;
- const elapsed=s.observedOnlineSince?Math.max(0,Math.floor((now-s.observedOnlineSince)/MINUTE)):null;
- const embed={title:info.name||target.name,color,fields:[
-  {name:'状態',value:status,inline:true},{name:'接続人数',value:live?number(d.players)+' / '+number(d.capacity):'—',inline:true},
-  {name:'空き枠',value:live?number(d.free):'—',inline:true},{name:'Ping',value:live?number(d.ping):'—',inline:true},
-  {name:'連続オンライン（観測）',value:elapsed===null?'未取得':Math.floor(elapsed/60)+'時間 '+elapsed%60+'分',inline:true},
-  {name:'7日間稼働率',value:s.uptime7d!==null?s.uptime7d.toFixed(1)+'%（ARK Status）':s.observedRates?.uptime7d!=null?s.observedRates.uptime7d.toFixed(1)+'%（観測率 '+s.observedRates.coverage7d.toFixed(1)+'%）':'未取得',inline:true},
-  {name:'最終取得（日本時間）',value:s.lastSuccessAt?atJST(s.lastSuccessAt):'未取得',inline:false}],footer:{text:'ARK Manager · '+s.sources.join(' / ')}};
- if(s.arkStatusId)embed.url='https://arkstatus.com/server-details/'+encodeURIComponent((info.name||target.name).toLowerCase())+'/'+encodeURIComponent(s.arkStatusId);
+ // Retained for stored legacy message data; automatic Discord delivery is disabled.
+ const info=parseJSON(target.info_json),s=publicTarget(target,{...target,prefs_json:'{}',position:0,discord_state:'ready'},now),d=s.data||{};
+ const embed={title:serverTitle(info),color:s.status==='online'?0x55c890:s.status==='offline'?0xe66565:0x8593a4,fields:[{name:'状態',value:s.status==='online'?'ONLINE':s.status==='offline'?'OFFLINE':'取得中',inline:true},{name:'接続人数',value:s.metricsCurrent?String(d.players??'—')+' / '+String(d.capacity??'—'):'— / —',inline:true}]};
  return {embeds:[embed],allowed_mentions:{parse:[]}};
 }
 export async function monitorAPI(req,env,ctx,{fetcher=fetch,clock=Date.now}={}){
@@ -127,6 +119,15 @@ export async function monitorAPI(req,env,ctx,{fetcher=fetch,clock=Date.now}={}){
  let body;try{body=JSON.parse(content)}catch{return json({error:'invalid JSON'},400)}
  if(!/^[a-f0-9]{64}$/.test(body?.token||''))return json({error:'端末情報を確認できません'},400);
  const owner=await monitorHash(body.token),number=body.number;
+ if(path==='initialize'){
+  const key='defaults:'+owner,applied=await control(env,key);
+  if(!applied){
+   const already=await q(env.DB,'SELECT number FROM monitor_watches WHERE owner=? AND number=?',owner,'6564').first();
+   if(!already){const result=await monitorAPI(new Request(url.origin+'/api/monitor/add',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({token:body.token,number:'6564'})}),env,ctx,{fetcher,clock});if(!result.ok&&!(result.status===409&&await q(env.DB,'SELECT number FROM monitor_watches WHERE owner=? AND number=?',owner,'6564').first()))return result}
+   await setControl(env,key,{applied:true},now);
+  }
+  return json(await ownerList(env,owner,now));
+ }
  if(path==='list')return json(await ownerList(env,owner,now));
  if(path==='add'){
   if(typeof number!=='string'||!/^\d{4}$/.test(number))return json({error:'4桁のサーバー番号を入力してください'},400);
@@ -166,11 +167,12 @@ export async function monitorAPI(req,env,ctx,{fetcher=fetch,clock=Date.now}={}){
    q(env.DB,`UPDATE monitor_watches SET discord_message_id=CASE WHEN ?=1 THEN discord_message_id ELSE NULL END,discord_state=CASE WHEN ?=1 THEN discord_state ELSE 'new' END,discord_error=CASE WHEN ?=1 THEN discord_error ELSE NULL END,discord_retry_at=0 WHERE owner=?`,same?1:0,same?1:0,same?1:0,owner)]);
   return json({ok:true}); // Never return even a masked webhook/token.
  }
- const watch=await q(env.DB,'SELECT * FROM monitor_watches WHERE owner=? AND number=?',owner,number??'').first();
+ const watch=await q(env.DB,'SELECT w.*,t.info_json,t.state_json FROM monitor_watches w JOIN monitor_targets t ON t.number=w.number WHERE owner=? AND w.number=?',owner,number??'').first();
  if(path==='refresh'){ctx?.waitUntil(dispatchMonitor(env,{fetcher,clock}).catch(()=>{}));return json(await ownerList(env,owner,now))}
  if(!watch)return json({error:'監視登録が見つかりません'},404);
+ if(['clock-settings','clock-correct','sanctum-preferences'].includes(path))return sanctumAPI(path,body,env,watch,owner,now);
  if(path==='remove'){
-  const statements=[q(env.DB,'DELETE FROM monitor_watches WHERE owner=? AND number=?',owner,number),q(env.DB,`UPDATE alerts SET cancelled_at=? WHERE subscriber_id=? AND category='monitor' AND scope_key=? AND sent_at IS NULL`,now,owner,number)];
+  const statements=[q(env.DB,'DELETE FROM monitor_watches WHERE owner=? AND number=?',owner,number),q(env.DB,`UPDATE alerts SET cancelled_at=? WHERE subscriber_id=? AND category IN('monitor','sanctum') AND scope_key=? AND sent_at IS NULL`,now,owner,number)];
   if(watch.discord_message_id)statements.push(q(env.DB,`INSERT OR IGNORE INTO monitor_discord_jobs(id,owner,number,kind,data_json,created_at,due_at) VALUES(?,?,?,?,?,?,?)`,await monitorHash(owner+'|delete|'+watch.discord_message_id),owner,number,'delete',JSON.stringify({messageId:watch.discord_message_id}),now,now));
   await env.DB.batch(statements);return json({ok:true});
  }
@@ -198,7 +200,6 @@ async function enqueueEvents(env,now){
   for(const watch of watches.filter(w=>w.number===row.number&&w.created_at<row.at)){
    const prefs=parseJSON(watch.prefs_json,DEFAULT_PREFS),base=watch.name+'（'+row.number+'）',descriptions={down:'のダウンを確認しました',up:'の復旧を確認しました',available:'に空き枠が発生しました',lowPlayers:'が'+prefs.playersThreshold+'人以下になりました',minFree:'の空き枠が'+prefs.freeThreshold+'以上になりました',version:'のバージョンが'+event.after+'に更新されました'};
    for(const kind of notificationKinds(event,prefs))alerts.push({id:await monitorHash(watch.owner+'|monitor|'+row.number+'|'+row.seq+'|'+kind),owner:watch.owner,number:row.number,kind,title:'ARK Manager｜サーバー監視',body:base+descriptions[kind]+'（'+atJST(row.at)+'）',url:'/#server-monitor='+row.number});
-   if((event.kind==='down'&&prefs.discordDown)||(event.kind==='up'&&prefs.discordUp))jobs.push({id:await monitorHash(watch.owner+'|discord|'+row.number+'|'+row.seq),owner:watch.owner,number:row.number,kind:'event',data:JSON.stringify({content:base+descriptions[event.kind]+'（'+atJST(row.at)+'）',eventKind:event.kind})});
   }
  }
  await env.DB.batch([
@@ -218,11 +219,12 @@ async function maintain(env,now){
   for(const bucket of aggregatePoints(rows,from,hour,HOUR))statements.push(q(env.DB,'INSERT INTO monitor_hours(number,at,data_json) VALUES(?,?,?) ON CONFLICT(number,at) DO UPDATE SET data_json=excluded.data_json',target.number,bucket.at,JSON.stringify(bucket)));
   statements.push(q(env.DB,`UPDATE monitor_targets SET state_json=json_set(state_json,'$.historyRates',json((SELECT json_object('through',?,'uptime7d',100.0*SUM(json_extract(data_json,'$.online'))/NULLIF(SUM(json_extract(data_json,'$.online'))+SUM(json_extract(data_json,'$.offline')),0),'coverage7d',100.0*(COALESCE(SUM(json_extract(data_json,'$.online')),0)+COALESCE(SUM(json_extract(data_json,'$.offline')),0)) / ?) FROM monitor_hours WHERE number=? AND at>=? AND at<?))) WHERE number=?`,hour,7*DAY,target.number,hour-7*DAY,hour,target.number));
   statements.push(q(env.DB,'DELETE FROM monitor_points WHERE number=? AND at<?',target.number,now-2*DAY-FRESH),q(env.DB,'DELETE FROM monitor_hours WHERE number=? AND at<?',target.number,now-30*DAY),q(env.DB,'DELETE FROM monitor_outages WHERE number=? AND recovered_at IS NOT NULL AND started_at<?',target.number,now-30*DAY),q(env.DB,'DELETE FROM monitor_events WHERE number=? AND processed_at IS NOT NULL AND at<?',target.number,now-2*DAY));
+  statements.push(q(env.DB,'DELETE FROM monitor_clock_history WHERE number=? AND at<?',target.number,now-30*DAY));
  }
  statements.push(q(env.DB,`DELETE FROM monitor_discord_jobs WHERE state!='pending' AND created_at<?`,now-2*DAY));
  statements.push(q(env.DB,`UPDATE monitor_discord_jobs SET state='expired' WHERE state='pending' AND created_at<?`,now-HOUR));
  statements.push(q(env.DB,`DELETE FROM monitor_targets WHERE created_at<? AND NOT EXISTS(SELECT 1 FROM monitor_watches w WHERE w.number=monitor_targets.number)`,now-30*DAY));
- for(const table of ['monitor_points','monitor_hours','monitor_outages','monitor_events'])statements.push(q(env.DB,`DELETE FROM ${table} WHERE number NOT IN(SELECT number FROM monitor_targets)`));
+ for(const table of ['monitor_points','monitor_hours','monitor_outages','monitor_events','monitor_clock_history'])statements.push(q(env.DB,`DELETE FROM ${table} WHERE number NOT IN(SELECT number FROM monitor_targets)`));
  if(statements.length)await env.DB.batch(statements);
  await setControl(env,'maintenance',{through:hour},now);
 }
@@ -232,7 +234,7 @@ export async function runMonitor(env,{fetcher=fetch,clock=Date.now}={}){
  if(!lease.meta?.changes)return {skipped:'already_polled'};
  try{
   const targets=(await q(env.DB,`SELECT t.*,(SELECT json_group_array(json(prefs_json)) FROM monitor_watches w WHERE w.number=t.number) AS watch_prefs FROM monitor_targets t WHERE EXISTS(SELECT 1 FROM monitor_watches w WHERE w.number=t.number) ORDER BY number LIMIT ?`,limit(env)).all()).results;
-  if(!targets.length){await runDiscord(env,{fetcher,clock});await maintain(env,now);return {targets:0}}
+  if(!targets.length){await maintain(env,now);return {targets:0}}
   let official,error=null;try{official=await loadOfficial(env,{force:true,fetcher,clock})}catch(e){error=safeError(e)}
   const enrichment=await loadArkBatch(env,targets,{fetcher,clock}),byNumber=new Map();
   for(const row of official?.records||[]){const info=officialInfo(row);if(info)byNumber.set(info.number,row)}
@@ -240,6 +242,11 @@ export async function runMonitor(env,{fetcher=fetch,clock=Date.now}={}){
   for(const target of targets){
    const old=parseJSON(target.state_json),raw=byNumber.get(target.number),observation=error?{status:'unknown',error}:official.duplicates.includes(target.number)?{status:'unknown',error:'official_number_conflict'}:observationFor(raw,now);
    const {state,events}=advanceState(old,observation,now),info=observation.info||parseJSON(target.info_json);
+   if(isDragontopia(info)){
+    const sample=observation.status==='online'?{day:observation.data.day,sourceAt:observation.sourceUpdatedAt,sessionId:observation.data.sessionId}:null;
+    const measured=observeGameDay(old.gameClock,sample,state.uiStatus==='online'&&observation.status==='online'?'online':'unknown',now);state.gameClock=measured.clock;
+    for(const r of measured.records)changes.push(q(env.DB,'INSERT OR IGNORE INTO monitor_clock_history(number,id,kind,at,epoch,data_json) VALUES(?,?,?,?,?,?)',target.number,r.id,r.kind,r.at,measured.clock.epoch,JSON.stringify(r.data)));
+   }
    const extra=enrichment.items.get(cleanServerName(target.name));if(extra)state.ark=extra;state.arkError=enrichment.error;
    changes.push(q(env.DB,'UPDATE monitor_targets SET name=?,info_json=?,state_json=? WHERE number=?',info.name||target.name,JSON.stringify(info),JSON.stringify(state),target.number));
    const data=state.data||{},metricStatus=state.uiStatus==='online'?'online':state.uiStatus==='offline'?'offline':'unknown';
@@ -260,7 +267,7 @@ export async function runMonitor(env,{fetcher=fetch,clock=Date.now}={}){
    }
   }
   if(changes.length)await env.DB.batch(changes);
-  await enqueueEvents(env,now);await runDiscord(env,{fetcher,clock});await maintain(env,now);
+  await enqueueEvents(env,now);await reconcileSanctum(env,now);await maintain(env,now);
   return {targets:targets.length,official:error?'failed':'ok',arkStatus:enrichment.available?'ok':enrichment.error};
  }finally{await q(env.DB,`UPDATE monitor_control SET value=json_set(value,'$.leaseUntil',0) WHERE key='run' AND updated_at=?`,now).run()}
 }

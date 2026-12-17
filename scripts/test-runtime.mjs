@@ -80,7 +80,7 @@ try {
   assert.equal((await app.fetch('http://localhost/api/monitor/list')).status,405);
   assert.equal((await app.fetch('http://localhost/api/monitor/internal-run',{method:'POST'})).status,404);
   assert.equal((await app.fetch('http://localhost/api/monitor/add',{method:'POST',body:JSON.stringify({token,number:'123'})})).status,400);
-  for (const path of ['/', '/push-client.js', '/install-guide.js','/registration-client.js','/survivor-xp-data.js','/survivor-xp.js','/monitor-client.js','/monitor.css', '/sw.js', '/manifest.webmanifest', '/build-info.json']) {
+  for (const path of ['/', '/push-client.js', '/install-guide.js','/registration-client.js','/survivor-xp-data.js','/survivor-xp.js','/monitor-client.js','/monitor.css','/sanctum-clock.js','/server-info-view.js', '/sw.js', '/manifest.webmanifest', '/build-info.json']) {
     const response = await app.fetch('http://localhost' + path);
     assert.equal(response.status, 200, path);
     if (path !== '/manifest.webmanifest') assert.equal(response.headers.get('cache-control'), 'no-cache', path);

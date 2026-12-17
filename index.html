@@ -1404,7 +1404,7 @@ body{
 #timerCount{position:absolute;left:calc(100% + 8px);top:50%;transform:translateY(-50%)}
 /* Tools share the existing fixed header and tab bar. */
 .manager-tabs button{min-width:0;padding-inline:6px;font-size:clamp(11px,3.2vw,13px)}
-.tool-list{display:grid;gap:12px;margin-top:20px}.tool-card{display:flex;align-items:center;gap:14px;width:100%;padding:16px;text-align:left;background:rgba(255,255,255,.045);border:1px solid var(--line);border-radius:20px;color:var(--text)}
+.tool-list{display:grid;grid-auto-rows:1fr;gap:12px;margin-top:20px}.tool-card{display:flex;align-items:center;gap:14px;width:100%;padding:16px;text-align:left;background:rgba(255,255,255,.045);border:1px solid var(--line);border-radius:20px;color:var(--text)}
 .tool-card img{width:64px;height:64px;object-fit:contain;flex:none}.tool-card-copy{flex:1;min-width:0}.tool-card-copy strong{display:block;font-size:clamp(15px,4vw,18px);line-height:1.5}.tool-card-copy small{display:block;margin-top:5px;color:var(--muted);font-size:12px;line-height:1.6}.tool-card-arrow{flex:none;color:var(--blue);font-size:24px}
 .xp-tool{max-width:640px;margin-inline:auto}.tool-back{margin:4px 0 20px}.xp-tool-heading{display:flex;align-items:center;gap:12px;margin:0 0 22px}.xp-tool-heading img{width:58px;height:58px;object-fit:contain;flex:none}.xp-tool-heading h1{margin:0;font-size:clamp(18px,5vw,24px);line-height:1.45}.xp-tool-heading p{margin:5px 0 0;color:var(--muted);font-size:12px}
 .xp-form{display:grid;gap:18px;padding:20px;background:rgba(255,255,255,.035);border:1px solid var(--line);border-radius:20px;min-width:0}.xp-mode{display:grid;gap:9px;font-size:14px;font-weight:700}.xp-levels{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}.xp-levels label{display:grid;gap:10px;font-size:14px;font-weight:700;min-width:0}.xp-form select,.xp-form input{width:100%;max-width:100%;min-width:0;box-sizing:border-box;font-size:16px;color-scheme:dark}.xp-form input{font-variant-numeric:tabular-nums}.xp-field-note{margin:0;color:var(--muted);font-size:12px;line-height:1.7}
@@ -1439,17 +1439,16 @@ body{
     <main id="toolsPage" class="content hidden" role="tabpanel" aria-labelledby="toolsTab">
       <section id="toolsListView"><div class="section-heading"><h1>ツール</h1></div>
         <div class="tool-list"><button id="openSurvivorXp" type="button" class="tool-card"><img src="./tool-survivor-xp.png?v=exp" width="64" height="64" alt=""><span class="tool-card-copy"><strong>サバイバー経験値計算</strong><small>開始レベルから目標レベルまでの必要経験値を計算</small></span><span class="tool-card-arrow" aria-hidden="true">›</span></button>
-          <button id="openServerMonitor" type="button" class="tool-card"><svg class="monitor-tool-icon" viewBox="0 0 64 64" width="64" height="64" fill="none" aria-hidden="true"><rect x="5" y="9" width="54" height="39" rx="9" stroke="currentColor" stroke-width="2.5"/><path d="M12 30h11l5-11 8 22 5-11h11M23 56h18M32 48v8" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="tool-card-copy"><strong>サーバー監視</strong><small>公式サーバーの稼働状況・混雑・履歴を確認</small></span><span class="tool-card-arrow" aria-hidden="true">›</span></button>
+          <button id="openServerMonitor" type="button" class="tool-card"><svg class="monitor-tool-icon" viewBox="0 0 64 64" width="64" height="64" fill="none" aria-hidden="true"><rect x="5" y="9" width="54" height="39" rx="9" stroke="currentColor" stroke-width="2.5"/><path d="M12 30h11l5-11 8 22 5-11h11M23 56h18M32 48v8" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="tool-card-copy"><strong>サーバー情報</strong><small>公式サーバーの稼働状況を確認</small></span><span class="tool-card-arrow" aria-hidden="true">›</span></button>
         </div>
       </section>
       <section id="serverMonitorView" class="monitor hidden" aria-labelledby="serverMonitorTitle">
         <button id="monitorBack" type="button" class="manager-small-btn tool-back">‹ ツール一覧</button>
-        <div class="monitor-heading"><div><small>SERVER MONITOR</small><h1 id="serverMonitorTitle" tabindex="-1">サーバー監視</h1></div><button id="monitorRefresh" class="manager-small-btn" type="button">↻ 更新</button></div>
+        <div class="monitor-heading"><h1 id="serverMonitorTitle" tabindex="-1">サーバー情報</h1><button id="monitorRefresh" class="manager-small-btn" type="button">↻ 更新</button></div>
         <form id="monitorAdd" class="monitor-add"><label for="monitorNumber">公式サーバー番号</label><div><input id="monitorNumber" type="text" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" placeholder="4桁の番号" required><button type="submit" class="submit-btn">登録</button></div></form>
         <details id="monitorSaved" class="monitor-panel"><summary>登録済みサーバーから追加</summary><div id="monitorSavedList"></div></details>
         <p id="monitorStatus" class="monitor-status" role="status" aria-live="polite"></p>
         <div id="monitorList" class="monitor-list"></div>
-        <details class="monitor-panel monitor-hook"><summary>Discord連携設定</summary><form id="monitorDiscord"><p id="monitorHookState"></p><label for="monitorWebhook">Webhook URL</label><input id="monitorWebhook" type="password" autocomplete="off" placeholder="https://discord.com/api/webhooks/…"><div class="monitor-actions"><button type="submit" class="manager-small-btn">保存</button><button id="monitorHookRemove" type="button" class="manager-small-btn">連携を解除</button></div><small>保存後はサーバーごとの設定で有効にできます。</small></form></details>
       </section>
       <section id="survivorXpView" class="xp-tool hidden" aria-labelledby="survivorXpTitle">
         <button id="backToTools" type="button" class="manager-small-btn tool-back">‹ ツール一覧</button>
@@ -1711,7 +1710,7 @@ body{
   <script src="./registration-client.js" defer></script>
   <script src="./survivor-xp-data.js?v=level300" defer></script>
   <script src="./survivor-xp.js?v=level300" defer></script>
-  <script src="./monitor-client.js" defer></script>
+  <script src="./monitor-client.js" type="module"></script>
   <script>
 /* Shared copy action for all copy buttons */
 window.ARKCopyText=async function(value){
