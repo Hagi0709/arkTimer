@@ -6,9 +6,15 @@ export const DRAGONTOPIA_HOUR_DURATION=Object.freeze([
  286.17,287.03,288.42,289.55,256.30,242.35,240.73,239.63
 ]);
 export const DAY_DURATION=DRAGONTOPIA_HOUR_DURATION.reduce((sum,seconds)=>sum+seconds,0);
-export const HOUR_CUMULATIVE=Object.freeze(DRAGONTOPIA_HOUR_DURATION.reduce((a,s)=>[...a,a.at(-1)+s],[0]));
+// The measured inputs have hundredth-second precision. Integer milliseconds
+// preserve those original measurements; corrected slots are never rounded.
+const BASE_HOUR_MS=Object.freeze(DRAGONTOPIA_HOUR_DURATION.map(seconds=>Math.round(seconds*1000)));
+const BASE_PREFIX_MS=Object.freeze(BASE_HOUR_MS.reduce((a,ms)=>[...a,a.at(-1)+ms],[0]));
+const BASE_DAY_MS=BASE_PREFIX_MS.at(-1);
+export const HOUR_CUMULATIVE=Object.freeze(BASE_PREFIX_MS.map(ms=>ms/1000));
 export const CLOCK_DEFAULTS=Object.freeze({dayMs:DAY_DURATION*1000});
 export const SANCTUM_OPEN_MINUTE=11*60+45;
+export const SANCTUM_OPEN_DURATION_SECONDS=8040;
 export const SANCTUM_OFFSETS=Object.freeze([60,30,10,5,0]);
 export const isDragontopia=info=>String(info?.map||'').replace(/_WP$/i,'').toLowerCase()==='dragontopia';
 export const serverTitle=info=>info?.map?`${String(info.map).replace(/_WP$/i,'').replaceAll('_',' ')} ${info.number||''}`.trim():String(info?.name||info?.number||'');
@@ -17,22 +23,57 @@ const validDay=n=>Number.isSafeInteger(n)&&n>=0&&n<=100000000;
 export function secondsAtMinute(minute){
  if(!Number.isFinite(minute)||minute<0||minute>1440)throw Error('Invalid game minute');
  if(minute===1440)return DAY_DURATION;
- const hour=Math.floor(minute/60);return HOUR_CUMULATIVE[hour]+(minute-hour*60)/60*DRAGONTOPIA_HOUR_DURATION[hour];
+ return baseMillisAtMinute(minute)/1000;
 }
+function baseMillisAtMinute(minute){if(minute===1440)return BASE_DAY_MS;const hour=Math.floor(minute/60);return BASE_PREFIX_MS[hour]+(minute-hour*60)/60*BASE_HOUR_MS[hour]}
 export function minuteAtSeconds(seconds){
  if(!Number.isFinite(seconds)||seconds<0||seconds>DAY_DURATION)throw Error('Invalid day seconds');
  if(seconds===DAY_DURATION)return 1440;
  let lo=0,hi=24;while(lo+1<hi){const mid=(lo+hi)>>1;if(HOUR_CUMULATIVE[mid]<=seconds)lo=mid;else hi=mid}
  return lo*60+(seconds-HOUR_CUMULATIVE[lo])/DRAGONTOPIA_HOUR_DURATION[lo]*60;
 }
-export const phaseAt=minute=>secondsAtMinute(minute)/DAY_DURATION;
-export const minuteAtPhase=phase=>minuteAtSeconds(phase*DAY_DURATION);
+// A cycle starts at Day 5k+1 00:00 (closed). Days 5k+1..3 stay
+// unscaled; Day 5k+4 switches at 11:45, including only the last quarter
+// of the 11:00 hour. Day 5k+5 is entirely scaled, ending at Day 5k+6 00:00.
+const OPEN_BASE_OFFSET_MS=3*BASE_DAY_MS+baseMillisAtMinute(SANCTUM_OPEN_MINUTE);
+export const SANCTUM_BASE_OPEN_SECONDS=(5*BASE_DAY_MS-OPEN_BASE_OFFSET_MS)/1000;
+export const SANCTUM_RATE_SCALE=SANCTUM_OPEN_DURATION_SECONDS/SANCTUM_BASE_OPEN_SECONDS;
+const OPEN_DURATION_MS=SANCTUM_OPEN_DURATION_SECONDS*1000;
+export const CYCLE_DURATION_MS=OPEN_BASE_OFFSET_MS+OPEN_DURATION_MS;
+function correctedOffset(baseMs){
+ if(baseMs<=OPEN_BASE_OFFSET_MS)return baseMs;
+ // Integral of the baseline slots multiplied by SANCTUM_RATE_SCALE.
+ // Normalized progress keeps the complete open interval exactly 8,040s,
+ // without rounding individual hours or accumulating corrected tables.
+ return OPEN_BASE_OFFSET_MS+(baseMs-OPEN_BASE_OFFSET_MS)/(SANCTUM_BASE_OPEN_SECONDS*1000)*OPEN_DURATION_MS;
+}
+const CYCLE_DAY_OFFSETS=Object.freeze(Array.from({length:6},(_,day)=>correctedOffset(day*BASE_DAY_MS)));
+function cyclePosition(day,minute){
+ const cycle=Math.floor((day-1)/5),index=day-1-cycle*5;
+ return {cycle,offset:correctedOffset(index*BASE_DAY_MS+baseMillisAtMinute(minute))};
+}
 export function gamePosition(anchor,at){
  if(!anchor||!validDay(anchor.day)||!Number.isFinite(anchor.minute)||anchor.minute<0||anchor.minute>=1440||!Number.isFinite(anchor.at)||!Number.isFinite(at))return null;
- const seconds=secondsAtMinute(anchor.minute)+(at-anchor.at)/1000,ratio=seconds/DAY_DURATION,nearest=Math.round(ratio),exact=Math.abs(ratio-nearest)<1e-12,days=exact?nearest:Math.floor(ratio),day=anchor.day+days;
- return validDay(day)?{day,minute:minuteAtSeconds(exact?0:Math.max(0,Math.min(DAY_DURATION,seconds-days*DAY_DURATION)))}:null;
+ const start=cyclePosition(anchor.day,anchor.minute),elapsed=start.offset+(at-anchor.at);
+ let cycles=Math.floor(elapsed/CYCLE_DURATION_MS),offset=elapsed-cycles*CYCLE_DURATION_MS;
+ // Absorb binary64 Unix-ms representation error only at day boundaries.
+ // Durations and correction coefficients are not quantized.
+ const precisionMs=Math.max(.001,Number.EPSILON*Math.max(Math.abs(at),Math.abs(anchor.at))*2);
+ for(const boundary of CYCLE_DAY_OFFSETS)if(Math.abs(offset-boundary)<precisionMs){offset=boundary;break}
+ if(offset===CYCLE_DURATION_MS){cycles++;offset=0}
+ let index=0;while(index<4&&offset>=CYCLE_DAY_OFFSETS[index+1])index++;
+ const day=(start.cycle+cycles)*5+1+index;
+ const baseMs=offset<=OPEN_BASE_OFFSET_MS?offset:OPEN_BASE_OFFSET_MS+(offset-OPEN_BASE_OFFSET_MS)/OPEN_DURATION_MS*(SANCTUM_BASE_OPEN_SECONDS*1000);
+ const minute=minuteAtSeconds(Math.max(0,Math.min(BASE_DAY_MS,baseMs-index*BASE_DAY_MS))/1000);
+ const nearestMinute=Math.round(minute),minutePrecision=precisionMs*60/(BASE_HOUR_MS[Math.min(23,Math.floor(minute/60))]*(offset>=OPEN_BASE_OFFSET_MS?SANCTUM_RATE_SCALE:1));
+ const normalized=nearestMinute<1440&&Math.abs(minute-nearestMinute)<minutePrecision?nearestMinute:minute;
+ return validDay(day)?{day,minute:normalized}:null;
 }
-export function gameInstant(anchor,day,minute){return anchor.at+((day-anchor.day)*DAY_DURATION+secondsAtMinute(minute)-secondsAtMinute(anchor.minute))*1000}
+export function gameInstant(anchor,day,minute){
+ const start=cyclePosition(anchor.day,anchor.minute),target=cyclePosition(day,minute);
+ // Shared cycle origin for every target, including midnight and event times.
+ return (anchor.at-start.offset)+(target.cycle-start.cycle)*CYCLE_DURATION_MS+target.offset;
+}
 // DayTime is an integer day. Repeated cached samples do not narrow the SOURCE bracket.
 export function observeGameDay(previous,observation,status,now){
  const c={epoch:0,era:0,available:false,...previous},records=[];
@@ -66,8 +107,10 @@ export function effectiveClock(state,user={},now){
  const current=gamePosition(anchor,now);if(!current)return {...empty,reason:'invalid_position'};
  const day=c.observation?.day;
  const nextMidnightAt=validDay(day)?gameInstant(anchor,day+1,0):gameInstant(anchor,current.day+1,0);
- if(c.observation?.sourceAt>anchor.at){const atSource=gamePosition(anchor,c.observation.sourceAt);if(!atSource||Math.abs(atSource.day-day)>1||atSource.day!==day&&Math.min(atSource.minute,1440-atSource.minute)>90)return {...empty,reason:'day_mismatch'}}
+ let sourceMismatch=false;
+ if(c.observation?.sourceAt>anchor.at){const atSource=gamePosition(anchor,c.observation.sourceAt);if(!atSource||Math.abs(atSource.day-day)>1)return {...empty,reason:'day_mismatch'};if(atSource.day!==day)sourceMismatch=Math.abs(c.observation.sourceAt-gameInstant(anchor,Math.max(atSource.day,day),0))>5*MS_MINUTE}
  if(now-nextMidnightAt>5*MS_MINUTE)return {...empty,reason:'prediction_overdue',nextMidnightAt};
+ if(sourceMismatch)return {...empty,reason:'day_mismatch'};
  return {...empty,known:true,estimated:true,reason:null,anchor,...current,nextMidnightAt};
 }
 export function pollInterval(clock,now){
@@ -82,7 +125,7 @@ export function nextPollAt(clock,lastPollAt,now){
 }
 export function windowForDay(clock,closeDay){
  if(!clock.known)return null;
- return {closeDay,opensAt:Math.round(gameInstant(clock.anchor,closeDay-2,SANCTUM_OPEN_MINUTE)),closesAt:Math.round(gameInstant(clock.anchor,closeDay,0))};
+ return {closeDay,opensAt:gameInstant(clock.anchor,closeDay-2,SANCTUM_OPEN_MINUTE),closesAt:gameInstant(clock.anchor,closeDay,0)};
 }
 export function sanctumAt(clock,now){
  if(!clock?.known||now>clock.validUntil)return {known:false,day:null,minute:null,open:null,opensAt:null,closesAt:null,nextAt:null};
@@ -97,7 +140,7 @@ export function validateSanctumPrefs(value){
 export function plannedSanctumAlerts(clock,prefs,now){
  const current=sanctumAt(clock,now);if(!current.known)return [];
  const result=[];for(let cycle=-1;cycle<=1;cycle++){const closeDay=current.closeDay+5*cycle;if(closeDay<1)continue;const w=windowForDay(clock,closeDay);
-  for(const type of ['open','close'])for(const offset of SANCTUM_OFFSETS){const kind=type+offset,due=(type==='open'?w.opensAt:w.closesAt)-offset*MS_MINUTE;if(prefs[kind]&&due>=now-90000&&due<=now+DAY_DURATION*10000)result.push({kind,closeDay,epoch:clock.epoch,era:clock.era,due,expires:due+90000})}
+  for(const type of ['open','close'])for(const offset of SANCTUM_OFFSETS){const kind=type+offset,due=(type==='open'?w.opensAt:w.closesAt)-offset*MS_MINUTE;if(prefs[kind]&&due>=now-90000&&due<=now+2*CYCLE_DURATION_MS)result.push({kind,closeDay,epoch:clock.epoch,era:clock.era,due,expires:due+90000})}
  }return result;
 }
 export function correctClock(current,globalClock,input,now){
