@@ -1,0 +1,347 @@
+{
+  "version": 1,
+  "observedThrough": "2026-12-19T00:37:30.105+09:00",
+  "source": "Local ARKClockRecorder HUD OCR; monotonic elapsed time; approximately one-second capture interval",
+  "interval": {
+    "startDay": 97,
+    "startHour": 10,
+    "endDay": 98,
+    "endHour": 10
+  },
+  "daySeconds": 6484.572,
+  "hourDurationSeconds": [
+    239.1,
+    240.997,
+    243.998,
+    240.501,
+    240.501,
+    275.503,
+    290.497,
+    285.505,
+    288.495,
+    290.504,
+    286.667,
+    286.667,
+    286.666,
+    285.081,
+    288.647,
+    286.497,
+    285.004,
+    285.996,
+    285.996,
+    295.702,
+    251.498,
+    240.005,
+    246.048,
+    238.497
+  ],
+  "roundingAdjustmentMilliseconds": -1,
+  "observations": [
+    {
+      "start_day": 97,
+      "start_hour": 10,
+      "end_day": 97,
+      "end_hour": 13,
+      "game_hours": 3,
+      "seconds": 859.999908674974,
+      "minimum_seconds": 858.9986818500329,
+      "maximum_seconds": 861.0011355001479,
+      "boundary_width_seconds": [
+        0.98889985,
+        1.0135538
+      ],
+      "model": "equal_share_within_observed_block"
+    },
+    {
+      "start_day": 97,
+      "start_hour": 13,
+      "end_day": 97,
+      "end_hour": 14,
+      "game_hours": 1,
+      "seconds": 285.0805226499215,
+      "minimum_seconds": 284.06704619992524,
+      "maximum_seconds": 286.0939990999177,
+      "boundary_width_seconds": [
+        1.0135538,
+        1.0133991
+      ],
+      "model": "observed_hour"
+    },
+    {
+      "start_day": 97,
+      "start_hour": 14,
+      "end_day": 97,
+      "end_hour": 15,
+      "game_hours": 1,
+      "seconds": 288.6468531000428,
+      "minimum_seconds": 285.1349998000078,
+      "maximum_seconds": 292.1587064000778,
+      "boundary_width_seconds": [
+        1.0133991,
+        6.0103075
+      ],
+      "model": "observed_hour"
+    },
+    {
+      "start_day": 97,
+      "start_hour": 15,
+      "end_day": 97,
+      "end_hour": 16,
+      "game_hours": 1,
+      "seconds": 286.49707957496867,
+      "minimum_seconds": 282.98483249987476,
+      "maximum_seconds": 290.0093266500626,
+      "boundary_width_seconds": [
+        6.0103075,
+        1.01418665
+      ],
+      "model": "observed_hour"
+    },
+    {
+      "start_day": 97,
+      "start_hour": 16,
+      "end_day": 97,
+      "end_hour": 17,
+      "game_hours": 1,
+      "seconds": 285.00414007506333,
+      "minimum_seconds": 283.9974682498723,
+      "maximum_seconds": 286.0108119000215,
+      "boundary_width_seconds": [
+        1.01418665,
+        0.999157
+      ],
+      "model": "observed_hour"
+    },
+    {
+      "start_day": 97,
+      "start_hour": 17,
+      "end_day": 97,
+      "end_hour": 19,
+      "game_hours": 2,
+      "seconds": 571.9921424498316,
+      "minimum_seconds": 570.993204850005,
+      "maximum_seconds": 572.9910800501239,
+      "boundary_width_seconds": [
+        0.999157,
+        0.9987182
+      ],
+      "model": "equal_share_within_observed_block"
+    },
+    {
+      "start_day": 97,
+      "start_hour": 19,
+      "end_day": 97,
+      "end_hour": 20,
+      "game_hours": 1,
+      "seconds": 295.7015378251672,
+      "minimum_seconds": 294.2073822498787,
+      "maximum_seconds": 297.19569339999,
+      "boundary_width_seconds": [
+        0.9987182,
+        1.98959295
+      ],
+      "model": "observed_hour"
+    },
+    {
+      "start_day": 97,
+      "start_hour": 20,
+      "end_day": 97,
+      "end_hour": 21,
+      "game_hours": 1,
+      "seconds": 251.4975828998722,
+      "minimum_seconds": 248.99720604997128,
+      "maximum_seconds": 253.99795975000598,
+      "boundary_width_seconds": [
+        1.98959295,
+        3.01116075
+      ],
+      "model": "observed_hour"
+    },
+    {
+      "start_day": 97,
+      "start_hour": 21,
+      "end_day": 97,
+      "end_hour": 22,
+      "game_hours": 1,
+      "seconds": 240.004893100122,
+      "minimum_seconds": 238.00098920008168,
+      "maximum_seconds": 242.00879699992947,
+      "boundary_width_seconds": [
+        3.01116075,
+        0.99664705
+      ],
+      "model": "observed_hour"
+    },
+    {
+      "start_day": 97,
+      "start_hour": 22,
+      "end_day": 97,
+      "end_hour": 23,
+      "game_hours": 1,
+      "seconds": 246.04825764987618,
+      "minimum_seconds": 243.55128625012003,
+      "maximum_seconds": 248.545229050098,
+      "boundary_width_seconds": [
+        0.99664705,
+        3.99729575
+      ],
+      "model": "observed_hour"
+    },
+    {
+      "start_day": 97,
+      "start_hour": 23,
+      "end_day": 98,
+      "end_hour": 0,
+      "game_hours": 1,
+      "seconds": 238.4972772251349,
+      "minimum_seconds": 234.99860970000736,
+      "maximum_seconds": 241.9959447500296,
+      "boundary_width_seconds": [
+        3.99729575,
+        3.0000393
+      ],
+      "model": "observed_hour"
+    },
+    {
+      "start_day": 98,
+      "start_hour": 0,
+      "end_day": 98,
+      "end_hour": 1,
+      "game_hours": 1,
+      "seconds": 239.10000622505322,
+      "minimum_seconds": 237.0930064499844,
+      "maximum_seconds": 241.10700599988922,
+      "boundary_width_seconds": [
+        3.0000393,
+        1.01396025
+      ],
+      "model": "observed_hour"
+    },
+    {
+      "start_day": 98,
+      "start_hour": 1,
+      "end_day": 98,
+      "end_hour": 2,
+      "game_hours": 1,
+      "seconds": 240.99725189991295,
+      "minimum_seconds": 239.99541705008596,
+      "maximum_seconds": 241.99908674997278,
+      "boundary_width_seconds": [
+        1.01396025,
+        0.98970945
+      ],
+      "model": "observed_hour"
+    },
+    {
+      "start_day": 98,
+      "start_hour": 2,
+      "end_day": 98,
+      "end_hour": 3,
+      "game_hours": 1,
+      "seconds": 243.99804549990222,
+      "minimum_seconds": 243.0079296999611,
+      "maximum_seconds": 244.98816129984334,
+      "boundary_width_seconds": [
+        0.98970945,
+        0.99052215
+      ],
+      "model": "observed_hour"
+    },
+    {
+      "start_day": 98,
+      "start_hour": 3,
+      "end_day": 98,
+      "end_hour": 5,
+      "game_hours": 2,
+      "seconds": 481.00207585003227,
+      "minimum_seconds": 479.0060092001222,
+      "maximum_seconds": 482.99814249994233,
+      "boundary_width_seconds": [
+        0.99052215,
+        3.00161115
+      ],
+      "model": "equal_share_within_observed_block"
+    },
+    {
+      "start_day": 98,
+      "start_hour": 5,
+      "end_day": 98,
+      "end_hour": 6,
+      "game_hours": 1,
+      "seconds": 275.5027121999301,
+      "minimum_seconds": 271.99446390010417,
+      "maximum_seconds": 279.01096049998887,
+      "boundary_width_seconds": [
+        3.00161115,
+        4.01488545
+      ],
+      "model": "observed_hour"
+    },
+    {
+      "start_day": 98,
+      "start_hour": 6,
+      "end_day": 98,
+      "end_hour": 7,
+      "game_hours": 1,
+      "seconds": 290.4970437751617,
+      "minimum_seconds": 287.9958289999049,
+      "maximum_seconds": 292.9982585499529,
+      "boundary_width_seconds": [
+        4.01488545,
+        0.9875441
+      ],
+      "model": "observed_hour"
+    },
+    {
+      "start_day": 98,
+      "start_hour": 7,
+      "end_day": 98,
+      "end_hour": 8,
+      "game_hours": 1,
+      "seconds": 285.5049258498475,
+      "minimum_seconds": 283.01090080011636,
+      "maximum_seconds": 287.9989509000443,
+      "boundary_width_seconds": [
+        0.9875441,
+        4.000506
+      ],
+      "model": "observed_hour"
+    },
+    {
+      "start_day": 98,
+      "start_hour": 8,
+      "end_day": 98,
+      "end_hour": 9,
+      "game_hours": 1,
+      "seconds": 288.49487070017494,
+      "minimum_seconds": 285.9959686999209,
+      "maximum_seconds": 290.9937726999633,
+      "boundary_width_seconds": [
+        4.000506,
+        0.997298
+      ],
+      "model": "observed_hour"
+    },
+    {
+      "start_day": 98,
+      "start_hour": 9,
+      "end_day": 98,
+      "end_hour": 10,
+      "game_hours": 1,
+      "seconds": 290.5049687749706,
+      "minimum_seconds": 288.01183889992535,
+      "maximum_seconds": 292.9980986500159,
+      "boundary_width_seconds": [
+        0.997298,
+        3.98896175
+      ],
+      "model": "observed_hour"
+    }
+  ],
+  "limitations": [
+    "Single observed day; not a universal measured duration for every server.",
+    "Unobserved intermediate hour boundaries are allocated equally within their observed blocks. These individual hour values are estimates.",
+    "Capture brackets exclude HUD refresh and network delay.",
+    "Same hourly profile applies to all game dates; each server scales it using observed consecutive midnights."
+  ]
+}
