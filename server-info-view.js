@@ -1,5 +1,14 @@
-import {isDragontopia,serverTitle,sanctumAt} from './sanctum-clock.js';
+import {isDragontopia,serverTitle,sanctumAt,SANCTUM_OFFSETS,parseGameTime} from './sanctum-clock.js';
 export const escapeHTML=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+export function clockInputValue(value){
+ const raw=String(value??'').trim(),match=raw.match(/^(\d{1,2}):(\d{2})$/)||(/^\d{3,4}$/.test(raw)?[raw,raw.slice(0,-2),raw.slice(-2)]:null);
+ if(!match)return raw;
+ const time=match[1].padStart(2,'0')+':'+match[2];return parseGameTime(time)===null?raw:time;
+}
+export function serverSettingsMarkup(server,first,last){
+ const p=server.prefs||{},flags=server.sanctumPrefs||{},check=(key,text,value)=>`<label class="monitor-check"><input name="${key}" type="checkbox" ${value?'checked':''}>${text}</label>`;
+ return `<form data-notification-form>${isDragontopia(server)?`<fieldset class="monitor-notifications"><legend>エレメント・サンクタムの通知</legend><div class="si-notify-grid">${['open','close'].map(type=>`<div><strong>${type==='open'?'解放':'閉鎖'}</strong>${SANCTUM_OFFSETS.map(offset=>check(type+offset,offset?offset+'分前':'予定時刻',flags[type+offset])).join('')}</div>`).join('')}</div></fieldset>`:''}<details><summary>サーバー通知</summary>${check('down','サーバーダウン',p.down)}${check('up','サーバー復旧',p.up)}${check('available','満員から空き枠が発生',p.available)}<label class="monitor-check"><input type="checkbox" name="lowPlayers" ${p.lowPlayers?'checked':''}>接続人数が <input name="playersThreshold" type="number" min="0" max="100000" value="${escapeHTML(p.playersThreshold??5)}" aria-label="人数のしきい値"> 人以下</label><label class="monitor-check"><input type="checkbox" name="minFree" ${p.minFree?'checked':''}>空き枠が <input name="freeThreshold" type="number" min="0" max="100000" value="${escapeHTML(p.freeThreshold??1)}" aria-label="空き枠のしきい値"> 以上</label>${check('version','バージョン更新',p.version)}</details><button type="submit" class="manager-small-btn">通知を保存</button><p data-result role="status"></p></form><div class="monitor-actions"><button class="manager-small-btn" type="button" data-move="-1" ${first?'disabled':''}>↑ 上へ</button><button class="manager-small-btn" type="button" data-move="1" ${last?'disabled':''}>↓ 下へ</button><button class="manager-small-btn" type="button" data-remove>削除</button></div><p data-settings-error role="status"></p>`;
+}
 export function timeText(minute){if(!Number.isFinite(minute))return '—:—';const n=Math.min(1439,Math.floor(minute+1e-7));return String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0')}
 export function countdownText(ms){if(!Number.isFinite(ms))return '—:—:—';const seconds=Math.max(0,Math.floor(ms/1000));return [Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60].map(n=>String(n).padStart(2,'0')).join(':')}
 export function parseJstDateTime(value){if(typeof value!=='string'||!/^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d)?$/.test(value))throw Error('実測日時を確認してください');const at=Date.parse((value.length===16?value+':00':value)+'+09:00');if(!Number.isFinite(at))throw Error('実測日時を確認してください');return at}

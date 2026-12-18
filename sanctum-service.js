@@ -4,7 +4,12 @@ const json=(body,status=200)=>new Response(JSON.stringify(body),{status,headers:
 const hash=async value=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))),b=>b.toString(16).padStart(2,'0')).join('');
 export function clockPublic(info,state,watch,now){if(!isDragontopia(info))return null;return effectiveClock(state,read(watch.clock_json),now)}
 export function sanctumFlags(watch){const p=read(watch.sanctum_prefs_json);return validateSanctumPrefs(p.flags||{})}
-function guardSQL(guard){return guard?{sql:` AND EXISTS(SELECT 1 FROM monitor_watches WHERE owner=? AND number=? AND ${guard.column}=?)`,values:[guard.owner,guard.number,guard.value]}:{sql:'',values:[]}}
+function guardSQL(guard){const columns=guard?Object.entries(guard.columns||{[guard.column]:guard.value}):[];return guard?{sql:` AND EXISTS(SELECT 1 FROM monitor_watches WHERE owner=? AND number=? AND ${columns.map(([column])=>column+'=?').join(' AND ')})`,values:[guard.owner,guard.number,...columns.map(([,value])=>value)]}:{sql:'',values:[]}}
+export function sanctumPreferencesValue(watch,input,now){
+ const flags=validateSanctumPrefs(input),previous=read(watch.sanctum_prefs_json),enabledAt={};
+ for(const key of Object.keys(flags))if(flags[key])enabledAt[key]=previous.flags?.[key]?previous.enabledAt?.[key]||now:now;
+ return JSON.stringify({flags,enabledAt});
+}
 export async function sanctumPlanStatements(env,rows,now,guard=null){
  const plans=[],scopes=[],audit=[];
  for(const w of rows){scopes.push(w.owner+'|'+w.number);const info=read(w.info_json);if(!isDragontopia(info))continue;const prefs=read(w.sanctum_prefs_json),state=read(w.state_json),user=read(w.clock_json),clock=effectiveClock(state,user,now);
@@ -43,9 +48,8 @@ export async function sanctumAPI(path,body,env,watch,owner,now){
   return json({ok:true,revision:current.revision||0,day:position.day??state.data?.day??null,time:minute===null?'':String(Math.floor(minute/60)).padStart(2,'0')+':'+String(minute%60).padStart(2,'0')});
  }
  if(path==='sanctum-preferences'){
-  let flags;try{flags=validateSanctumPrefs(body.flags)}catch(e){return json({error:e.message},400)}
-  const previous=read(watch.sanctum_prefs_json),enabledAt={};for(const key of Object.keys(flags))if(flags[key])enabledAt[key]=previous.flags?.[key]?previous.enabledAt?.[key]||now:now;
-  const value=JSON.stringify({flags,enabledAt}),changed={...watch,sanctum_prefs_json:value},guard={owner,number,column:'sanctum_prefs_json',value};
+  let value;try{value=sanctumPreferencesValue(watch,body.flags,now)}catch(e){return json({error:e.message},400)}
+  const changed={...watch,sanctum_prefs_json:value},guard={owner,number,column:'sanctum_prefs_json',value};
   const result=await env.DB.batch([q(env.DB,'UPDATE monitor_watches SET sanctum_prefs_json=?,updated_at=? WHERE owner=? AND number=? AND sanctum_prefs_json=?',value,now,owner,number,watch.sanctum_prefs_json),...await sanctumPlanStatements(env,[changed],now,guard)]);
   return result[0].meta?.changes?json({ok:true}):json({error:'設定が更新されています。開き直してください'},409);
  }

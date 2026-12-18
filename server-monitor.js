@@ -1,6 +1,6 @@
 import {MINUTE,HOUR,DAY,FRESH,PERIODS,parseJSON,numeric,cleanServerName,officialInfo,officialCatalog,observationFor,advanceState,DEFAULT_PREFS,validPrefs,notificationKinds,emptyBucket,aggregatePoints,bucketStats,patterns,predictOutage} from './server-monitor-core.js';
 import {isDragontopia,serverTitle,observeGameDay,sanctumAt,effectiveClock,nextPollAt} from './sanctum-clock.js';
-import {clockPublic,sanctumFlags,sanctumAPI,reconcileSanctum} from './sanctum-service.js';
+import {clockPublic,sanctumFlags,sanctumAPI,reconcileSanctum,sanctumPreferencesValue,sanctumPlanStatements} from './sanctum-service.js';
 const OFFICIAL='https://cdn2.arkdedicated.com/servers/asa/officialserverlist.json',ARK='https://arkstatus.com/api/v1';
 const q=(db,sql,...values)=>db.prepare(sql).bind(...values);
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store'}});
@@ -183,12 +183,17 @@ export async function monitorAPI(req,env,ctx,{fetcher=fetch,clock=Date.now}={}){
  }
  if(path==='preferences'){
   let prefs;try{prefs=validPrefs(body.prefs)}catch{return json({error:'通知条件を確認してください'},400)}
+  let sanctumValue=watch.sanctum_prefs_json;
+  if(body.flags!==undefined){if(!isDragontopia(parseJSON(watch.info_json)))return json({error:'このマップにはエレメント・サンクタムの通知設定がありません'},400);try{sanctumValue=sanctumPreferencesValue(watch,body.flags,now)}catch(e){return json({error:e.message},400)}}
   if(prefs.discord||prefs.discordDown||prefs.discordUp){const hook=await q(env.DB,'SELECT owner FROM monitor_discord WHERE owner=? AND invalid=0',owner).first();if(!hook)return json({error:'先にDiscord Webhookを保存してください'},400)}
   if(prefs.discord){
    const total=await q(env.DB,`SELECT COUNT(*) AS count FROM monitor_watches WHERE json_extract(prefs_json,'$.discord')=1 AND NOT(owner=? AND number=?)`,owner,number).first();if(total.count>=16)return json({error:'Discordカードの同時更新上限（16件）に達しています'},409)}
-  await env.DB.batch([q(env.DB,'UPDATE monitor_watches SET prefs_json=?,updated_at=? WHERE owner=? AND number=?',JSON.stringify(prefs),now,owner,number),
-   q(env.DB,`UPDATE alerts SET cancelled_at=? WHERE subscriber_id=? AND category='monitor' AND scope_key=? AND sent_at IS NULL AND json_extract(?, '$.'||event_kind) IS NOT 1`,now,owner,number,JSON.stringify(prefs))]);
-  return json({ok:true});
+  const value=JSON.stringify(prefs),changed={...watch,prefs_json:value,sanctum_prefs_json:sanctumValue},guard={owner,number,columns:{prefs_json:value,sanctum_prefs_json:sanctumValue}};
+  // Save both groups and their schedules atomically; reject a concurrent edit.
+  const result=await env.DB.batch([q(env.DB,'UPDATE monitor_watches SET prefs_json=?,sanctum_prefs_json=?,updated_at=? WHERE owner=? AND number=? AND prefs_json=? AND sanctum_prefs_json=?',value,sanctumValue,now,owner,number,watch.prefs_json,watch.sanctum_prefs_json),
+   q(env.DB,`UPDATE alerts SET cancelled_at=? WHERE subscriber_id=? AND category='monitor' AND scope_key=? AND sent_at IS NULL AND json_extract(?, '$.'||event_kind) IS NOT 1 AND EXISTS(SELECT 1 FROM monitor_watches WHERE owner=? AND number=? AND prefs_json=? AND sanctum_prefs_json=?)`,now,owner,number,value,owner,number,value,sanctumValue),
+   ...(isDragontopia(parseJSON(watch.info_json))?await sanctumPlanStatements(env,[changed],now,guard):[])]);
+  return result[0].meta?.changes?json({ok:true}):json({error:'通知設定が更新されています。開き直してください'},409);
  }
  if(path==='history')return json(await history(env,number,body.period,now));
  if(path==='discord-recreate'){
