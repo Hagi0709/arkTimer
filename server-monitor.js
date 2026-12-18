@@ -266,7 +266,8 @@ export async function runMonitor(env,{fetcher=fetch,clock=Date.now,adaptive=fals
    const {state,events}=advanceState(old,observation,now),info=observation.info||parseJSON(target.info_json);
    if(isDragontopia(info)){
     const sample=observation.status==='online'?{day:observation.data.day,sourceAt:observation.sourceUpdatedAt,sessionId:observation.data.sessionId}:null;
-    const measured=observeGameDay(old.gameClock,sample,state.uiStatus==='online'&&observation.status==='online'?'online':'unknown',fetchedAt);state.gameClock=measured.clock;
+    const clockStatus=state.uiStatus==='offline'?'offline':state.uiStatus==='online'&&observation.status==='online'?'online':'unknown';
+    const measured=observeGameDay(old.gameClock,sample,clockStatus,fetchedAt);state.gameClock=measured.clock;
     for(const r of measured.records)changes.push(q(env.DB,'INSERT OR IGNORE INTO monitor_clock_history(number,id,kind,at,epoch,data_json) VALUES(?,?,?,?,?,?)',target.number,r.id,r.kind,r.at,measured.clock.epoch,JSON.stringify(r.data)));
    }
    const extra=enrichment.items.get(cleanServerName(target.name));if(extra)state.ark=extra;if(!enrichment.cached)state.arkError=enrichment.error;state.pollAt=now;

@@ -78,12 +78,22 @@ export function gameInstant(anchor,day,minute){
 export function observeGameDay(previous,observation,status,now){
  const c={epoch:0,era:0,available:false,...previous},records=[];
  for(const key of ['dayMs','periodSamples','learnedAt','points','previousBoundary'])delete c[key];
- const invalidate=reason=>{if(c.available||c.anchor){c.epoch++;if(reason==='day_rollback')c.era++;records.push({kind:reason,id:`${c.epoch}:${reason}:${now}`,at:now,data:{previous:c.observation??null,observation:observation??null}})}c.available=false;c.anchor=null;c.observation=null};
- if(status!=='online'||!observation||!validDay(observation.day)||!Number.isFinite(observation.sourceAt)||now-observation.sourceAt>CLOCK_FRESH||observation.sourceAt>now+MS_MINUTE){invalidate('unavailable');return {clock:c,records}}
+ const invalidate=reason=>{if(c.available||c.anchor||c.observation){c.epoch++;if(reason==='day_rollback')c.era++;records.push({kind:reason,id:`${c.epoch}:${reason}:${now}`,at:now,data:{previous:c.observation??null,observation:observation??null}})}c.available=false;c.anchor=null;c.observation=null;delete c.suspendedAt};
+ if(status==='offline'){invalidate('offline');return {clock:c,records}}
+ if(status!=='online'||!observation||!validDay(observation.day)||!Number.isFinite(observation.sourceAt)||now-observation.sourceAt>CLOCK_FRESH||observation.sourceAt>now+MS_MINUTE){
+  // An unavailable API is not evidence that the game stopped. Suspend display
+  // and notifications, retaining the last confirmed observation for recovery.
+  // Repeated failures must not refresh the continuity window or erase midnight.
+  if(c.available){c.suspendedAt=now;records.push({kind:'fetch_gap',id:`${c.epoch}:fetch_gap:${now}`,at:now,data:{previous:c.observation??null}})}
+  c.available=false;return {clock:c,records};
+ }
  let old=c.observation;
- if(old&&(now-old.fetchedAt>CLOCK_FRESH||old.sessionId&&observation.sessionId&&old.sessionId!==observation.sessionId)){invalidate('restart_or_gap');old=null}
+ if(old&&(now-old.fetchedAt>CLOCK_FRESH||old.sessionId&&observation.sessionId&&old.sessionId!==observation.sessionId||c.suspendedAt&&(!old.sessionId||!observation.sessionId))){invalidate('restart_or_gap');old=null}
  if(old&&observation.sourceAt<old.sourceAt){invalidate('source_time_rollback');return {clock:c,records}}
  if(old&&observation.day<old.day){invalidate('day_rollback');old=null}
+ // A repeated cached snapshot cannot prove the interrupted feed has recovered.
+ // Do not move fetchedAt forward until a genuinely newer source sample arrives.
+ if(c.suspendedAt&&old&&observation.sourceAt===old.sourceAt)return {clock:c,records};
  c.available=true;c.lastNormalAt=now;
  if(old&&observation.day>old.day){
   const width=now-old.fetchedAt,sourceWidth=observation.sourceAt-old.sourceAt;
@@ -95,6 +105,7 @@ export function observeGameDay(previous,observation,status,now){
    records.push({kind:'day_change',id:`${c.epoch}:day:${observation.day}`,at,data:{day:observation.day,beforeFetchedAt:old.fetchedAt,afterFetchedAt:now,beforeSourceAt:old.sourceAt,afterSourceAt:observation.sourceAt,estimatedAt:at,fetchedMidpoint,sourceMidpoint,lastSyncAt:now,uncertaintyMs}});
   }else{invalidate('day_jump');c.available=true}
  }
+ if(c.suspendedAt){records.push({kind:'fetch_recovered',id:`${c.epoch}:fetch_recovered:${now}`,at:now,data:{suspendedAt:c.suspendedAt,previous:old??null,observation}});delete c.suspendedAt}
  c.observation={...observation,fetchedAt:now};return {clock:c,records};
 }
 export function effectiveClock(state,user={},now){

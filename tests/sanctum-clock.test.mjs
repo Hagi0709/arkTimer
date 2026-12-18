@@ -118,15 +118,77 @@ test('source midpoint synchronizes anchor, records fetch bracket, returns to nor
  assert.equal(observeGameDay(result.clock,{day:105,sourceAt:NOW+5000,sessionId:'a'},'online',NOW+10000).records.length,0);
  const fallback=observeGameDay(c,{day:105,sourceAt:NOW+2000,sourceTrusted:false,sessionId:'a'},'online',NOW+5000);assert.equal(fallback.clock.anchor.at,NOW+2500);
 });
-test('outage, API failure, session change, skipped days and rollback require resynchronization',()=>{
+test('API failures suspend a clock; confirmed outages, session changes, skipped days and rollback require resynchronization',()=>{
  const original=state(),u=manual();assert.equal(effectiveClock(original,u,NOW).known,true);
  const missing=observeGameDay(original.gameClock,null,'unknown',NOW+M);assert.equal(effectiveClock({...original,gameClock:missing.clock},u,NOW+M).known,false);assert.equal(missing.clock.lastNormalAt,NOW);
- const recovery=observeGameDay(missing.clock,{day:104,sourceAt:NOW+2*M,sessionId:'session-a'},'online',NOW+2*M);assert.equal(effectiveClock({...state(104,NOW+2*M),gameClock:recovery.clock},u,NOW+2*M).known,false);
+ const recovery=observeGameDay(missing.clock,{day:104,sourceAt:NOW+2*M,sessionId:'session-a'},'online',NOW+2*M);assert.equal(effectiveClock({...state(104,NOW+2*M),gameClock:recovery.clock},u,NOW+2*M).known,true);
  const next=observeGameDay(recovery.clock,{day:105,sourceAt:NOW+3*M,sessionId:'session-a'},'online',NOW+3*M);assert.equal(effectiveClock({...state(105,NOW+3*M),gameClock:next.clock},u,NOW+3*M).known,true);
  const rollback=observeGameDay(original.gameClock,{day:100,sourceAt:NOW+M,sessionId:'session-a'},'online',NOW+M);assert.equal(rollback.clock.era,1);assert.equal(rollback.clock.anchor,null);
  assert.equal(observeGameDay(original.gameClock,{day:104,sourceAt:NOW+M,sessionId:'different'},'online',NOW+M).clock.epoch,1);
  assert.equal(observeGameDay(original.gameClock,{day:109,sourceAt:NOW+M,sessionId:'session-a'},'online',NOW+M).clock.anchor,null);
  assert.equal(effectiveClock(original,u,NOW+CLOCK_FRESH+1).known,false);
+});
+
+test('a short API interruption preserves midnight and resumes only on fresh source data',()=>{
+ let c=observeGameDay(null,{day:103,sourceAt:NOW,sessionId:'a'},'online',NOW).clock;
+ c=observeGameDay(c,{day:104,sourceAt:NOW+M,sessionId:'a'},'online',NOW+M).clock;
+ const anchor={...c.anchor},epoch=c.epoch,lastNormalAt=c.lastNormalAt;
+ const gap=observeGameDay(c,null,'unknown',NOW+2*M);
+ assert.equal(gap.clock.available,false);assert.deepEqual(gap.clock.anchor,anchor);assert.equal(gap.clock.epoch,epoch);
+ assert.equal(gap.clock.lastNormalAt,lastNormalAt);assert.equal(gap.records[0].kind,'fetch_gap');
+ assert.equal(effectiveClock({...state(104,NOW+2*M),gameClock:gap.clock},{},NOW+2*M).known,false);
+ const cached=observeGameDay(gap.clock,{day:104,sourceAt:NOW+M,sessionId:'a'},'online',NOW+2*M+5000);
+ assert.equal(cached.clock.available,false);assert.equal(cached.clock.observation.fetchedAt,NOW+M);
+ const fresh=observeGameDay(cached.clock,{day:104,sourceAt:NOW+3*M,sessionId:'a'},'online',NOW+3*M);
+ assert.equal(fresh.clock.available,true);assert.deepEqual(fresh.clock.anchor,anchor);assert.equal(fresh.clock.epoch,epoch);
+ assert.equal(fresh.clock.suspendedAt,undefined);assert.equal(fresh.records[0].kind,'fetch_recovered');
+ assert.equal(effectiveClock({...state(104,NOW+3*M),gameClock:fresh.clock},{},NOW+3*M).known,true);
+ assert.equal(c.available,true,'must not mutate the previous persisted state');
+});
+
+test('midnight during a temporary API gap still synchronizes from the actual observation bracket',()=>{
+ let c=observeGameDay(null,{day:103,sourceAt:NOW,sessionId:'a'},'online',NOW).clock;
+ c=observeGameDay(c,null,'unknown',NOW+M).clock;
+ const resumed=observeGameDay(c,{day:104,sourceAt:NOW+2*M,sessionId:'a'},'online',NOW+2*M);
+ assert.equal(resumed.clock.anchor.day,104);assert.equal(resumed.clock.anchor.minute,0);
+ assert.equal(resumed.clock.anchor.at,NOW+M);assert.equal(resumed.clock.anchor.uncertaintyMs,M);
+ assert.equal(resumed.clock.epoch,0);assert.equal(resumed.records.filter(r=>r.kind==='day_change').length,1);
+ assert.equal(effectiveClock({...state(104,NOW+2*M),gameClock:resumed.clock},{},NOW+2*M).known,true);
+});
+
+test('repeated API errors cannot extend the resumption window or resume across a restarted session',()=>{
+ const original=state(),u=manual();
+ let c=observeGameDay(original.gameClock,null,'unknown',NOW+M).clock;
+ for(let i=2;i<=6;i++)c=observeGameDay(c,null,'unknown',NOW+i*M).clock;
+ assert.equal(c.observation.fetchedAt,NOW);assert.equal(c.lastNormalAt,NOW);
+ const expired=observeGameDay(c,{day:104,sourceAt:NOW+7*M,sessionId:'session-a'},'online',NOW+7*M).clock;
+ assert.equal(expired.anchor,null);assert.notEqual(expired.epoch,u.anchor.epoch);
+ assert.equal(effectiveClock({...state(104,NOW+7*M),gameClock:expired},u,NOW+7*M).known,false);
+ const restarted=observeGameDay(observeGameDay(original.gameClock,null,'unknown',NOW+M).clock,
+  {day:104,sourceAt:NOW+2*M,sessionId:'new-session'},'online',NOW+2*M).clock;
+ assert.equal(effectiveClock({...state(104,NOW+2*M),gameClock:restarted},u,NOW+2*M).known,false);
+ const unverifiable=observeGameDay(observeGameDay(original.gameClock,null,'unknown',NOW+M).clock,
+  {day:104,sourceAt:NOW+2*M},'online',NOW+2*M).clock;
+ assert.equal(effectiveClock({...state(104,NOW+2*M),gameClock:unverifiable},u,NOW+2*M).known,false);
+});
+
+test('confirmed offline while the API is suspended invalidates its anchor and never adds downtime',()=>{
+ const s=state(),u=manual(104,'12:00');
+ const gap=observeGameDay(s.gameClock,null,'unknown',NOW+M).clock;
+ const stopped=observeGameDay(gap,null,'offline',NOW+2*M).clock;
+ assert.equal(stopped.observation,null);assert.equal(stopped.anchor,null);
+ assert.notEqual(stopped.epoch,u.anchor.epoch);
+ const resumed=observeGameDay(stopped,{day:104,sourceAt:NOW+3*M,sessionId:'session-a'},'online',NOW+3*M).clock;
+ assert.equal(effectiveClock({...state(104,NOW+3*M),gameClock:resumed},u,NOW+3*M).known,false);
+});
+
+test('stale API samples suspend without discarding the last normal day or recording duplicate failures',()=>{
+ const s=state(),u=manual();
+ const gap=observeGameDay(s.gameClock,{day:104,sourceAt:NOW-10*M,sessionId:'session-a'},'online',NOW+M);
+ assert.equal(gap.clock.available,false);assert.deepEqual(gap.clock.observation,s.gameClock.observation);
+ const again=observeGameDay(gap.clock,null,'unknown',NOW+2*M);
+ assert.equal(again.records.length,0);assert.equal(again.clock.suspendedAt,NOW+M);
+ assert.equal(effectiveClock({...state(104,NOW+2*M),gameClock:again.clock},u,NOW+2*M).known,false);
 });
 test('legacy learned/manual rate settings cannot change fixed table; newer midnight wins over manual',()=>{
  const u={...manual(104,'14:30'),params:{dayMs:1,daySpeed:100,autoCorrect:false},durationMs:1,events:[]},s=state();
@@ -196,6 +258,47 @@ test('Worker day change writes its bracket once and starts an automatic phase wi
  const s=(await call(env,'list',{},NOW+M)).body.items[0];assert.equal(s.clock.known,true);assert.equal(sanctumAt(s.clock,NOW+M).open,true);
  const record=sql(env,"SELECT * FROM monitor_clock_history WHERE kind='day_change'"),body=JSON.parse(record.data_json);assert.equal(body.estimatedAt,NOW+M/2);assert.equal(body.beforeFetchedAt,NOW);assert.equal(body.afterFetchedAt,NOW+M);
  await runMonitor(env,{clock:()=>NOW+2*M,fetcher:async()=>Response.json([row('6564',{DayTime:'105',LastUpdated:NOW+2*M}),row('7777')])});assert.equal(sql(env,"SELECT count(*) AS n FROM monitor_clock_history WHERE kind='day_change'").n,1);
+});
+
+test('Worker restores the same clock and notification plan after a short API failure, without another midnight',async t=>{
+ const env=await seeded(t);
+ const owner=await monitorHash(token);env.DB.sql.prepare('INSERT INTO subscribers(id,endpoint,subscription,updated_at,sync_revision) VALUES(?,?,?,?,?)').run(owner,'https://push.example.test','{}',NOW,1);
+ await call(env,'clock-correct',{number:'6564',revision:0,requestId:uuid,day:104,time:'14:30'});
+ await call(env,'sanctum-preferences',{number:'6564',flags:{close0:true}});
+ const before=(await call(env,'list')).body.items[0];assert.equal(before.clock.known,true);
+ const alert=sql(env,"SELECT id,due_at FROM alerts WHERE category='sanctum' AND cancelled_at IS NULL ORDER BY due_at LIMIT 1");assert.ok(alert);
+ await runMonitor(env,{clock:()=>NOW+M,fetcher:async()=>{throw Error('temporary_network_error')}});
+ const hidden=(await call(env,'list',{},NOW+M)).body.items[0];assert.equal(hidden.clock.known,false);
+ assert.equal(sql(env,'SELECT cancelled_at FROM alerts WHERE id=?',alert.id).cancelled_at,NOW+M);
+ await runMonitor(env,{clock:()=>NOW+2*M,fetcher:async()=>Response.json([row('6564',{LastUpdated:NOW+2*M}),row('7777',{LastUpdated:NOW+2*M})])});
+ const after=(await call(env,'list',{},NOW+2*M)).body.items[0];assert.equal(after.clock.known,true);
+ assert.deepEqual(after.clock.anchor,before.clock.anchor);assert.equal(after.clock.epoch,before.clock.epoch);
+ assert.equal(sql(env,"SELECT count(*) AS n FROM monitor_clock_history WHERE kind='day_change'").n,0);
+ assert.equal(sql(env,'SELECT cancelled_at FROM alerts WHERE id=?',alert.id).cancelled_at,null);
+ assert.equal(sql(env,'SELECT due_at FROM alerts WHERE id=?',alert.id).due_at,alert.due_at);
+});
+
+test('Worker can automatically synchronize a day change interrupted by an API failure',async t=>{
+ const env=await seeded(t);
+ await runMonitor(env,{clock:()=>NOW+M,fetcher:async()=>{throw Error('temporary')}});
+ await runMonitor(env,{clock:()=>NOW+2*M,fetcher:async()=>Response.json([row('6564',{LastUpdated:NOW+2*M,DayTime:'105'}),row('7777',{LastUpdated:NOW+2*M})])});
+ const server=(await call(env,'list',{},NOW+2*M)).body.items[0];
+ assert.equal(server.clock.known,true);assert.equal(server.clock.anchor.day,105);assert.equal(server.clock.anchor.at,NOW+M);
+ assert.equal(sql(env,"SELECT count(*) AS n FROM monitor_clock_history WHERE kind='day_change'").n,1);
+});
+
+test('Worker distinguishes missing official server records from failed API requests and clears confirmed downtime',async t=>{
+ const env=await seeded(t);
+ await call(env,'clock-correct',{number:'6564',revision:0,requestId:uuid,day:104,time:'14:30'});
+ for(let i=1;i<=3;i++){
+  await runMonitor(env,{clock:()=>NOW+i*M,fetcher:async()=>Response.json([row('7777',{LastUpdated:NOW+i*M}),row('8888',{LastUpdated:NOW+i*M})])});
+  const saved=JSON.parse(sql(env,"SELECT state_json FROM monitor_targets WHERE number='6564'").state_json);
+  assert.equal(saved.gameClock.epoch,i<3?0:1);
+  assert.equal(saved.uiStatus,i<3?'checking':'offline');
+ }
+ for(let i=4;i<=5;i++)await runMonitor(env,{clock:()=>NOW+i*M,fetcher:async()=>Response.json([row('6564',{LastUpdated:NOW+i*M}),row('7777',{LastUpdated:NOW+i*M})])});
+ const server=(await call(env,'list',{},NOW+5*M)).body.items[0];assert.equal(server.status,'online');assert.equal(server.clock.known,false);
+ const record=sql(env,"SELECT kind FROM monitor_clock_history WHERE kind='offline'");assert.equal(record.kind,'offline');
 });
 test('advertised day disagreement is retained as one audit event and suppresses predictions',async t=>{
  const env=await seeded(t);await call(env,'clock-correct',{number:'6564',revision:0,requestId:uuid,day:200,time:'12:00'});
