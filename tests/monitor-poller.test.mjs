@@ -56,7 +56,7 @@ test('Cron and clients address the same singleton; failed alarms reschedule with
 test('correction UI has exactly two aligned fields and no advanced or saved-server import controls',()=>{
  const client=readFileSync('monitor-client.js','utf8'),html=readFileSync('index.html','utf8'),css=readFileSync('monitor.css','utf8');
  const form=client.slice(client.indexOf('<form id="siClockForm"'),client.indexOf('</form>',client.indexOf('<form id="siClockForm"')));
- assert.deepEqual([...form.matchAll(/<input name="([^"]+)"/g)].map(m=>m[1]),['day','time']);assert.doesNotMatch(form,/<details|詳細設定|data-reset/);
+ assert.deepEqual([...form.matchAll(/<input name="([^"]+)"/g)].map(m=>m[1]),['day']);assert.match(form,/class="si-clock-field"/);assert.match(form,/clockTimeSelectMarkup\(\)/);assert.doesNotMatch(form,/<details|詳細設定|data-reset/);
  assert.doesNotMatch(client,/monitorSaved|data-import|daySpeed|dayMinutes|profileExplicit/);assert.doesNotMatch(html,/id="monitorSaved/);
  assert.match(css,/grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);assert.doesNotMatch(form,/type="time"/);assert.match(css,/height:48px/);
 });

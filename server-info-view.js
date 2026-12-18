@@ -1,9 +1,8 @@
-import {isDragontopia,serverTitle,sanctumAt,windowForDay,SANCTUM_OFFSETS,parseGameTime} from './sanctum-clock.js';
+import {isDragontopia,serverTitle,sanctumAt,windowForDay,SANCTUM_OFFSETS} from './sanctum-clock.js';
 export const escapeHTML=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-export function clockInputValue(value){
- const raw=String(value??'').trim(),match=raw.match(/^(\d{1,2}):(\d{2})$/)||(/^\d{3,4}$/.test(raw)?[raw,raw.slice(0,-2),raw.slice(-2)]:null);
- if(!match)return raw;
- const time=match[1].padStart(2,'0')+':'+match[2];return parseGameTime(time)===null?raw:time;
+export function clockTimeSelectMarkup(){
+ const options=(label,count)=>`<option value="" disabled selected>${label}</option>`+Array.from({length:count},(_,n)=>{const value=String(n).padStart(2,'0');return `<option value="${value}">${value}</option>`}).join('');
+ return `<div class="si-time-select" role="group" aria-label="ゲーム内時刻"><select name="hour" aria-label="時" required>${options('時',24)}</select><span aria-hidden="true">:</span><select name="minute" aria-label="分" required>${options('分',60)}</select></div>`;
 }
 export function serverSettingsMarkup(server,first,last){
  const p=server.prefs||{},flags=server.sanctumPrefs||{},check=(key,text,value)=>`<label class="monitor-check"><input name="${key}" type="checkbox" ${value?'checked':''}>${text}</label>`;

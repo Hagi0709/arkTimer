@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {D1} from './d1.mjs';
 import {monitorAPI,runMonitor,monitorHash} from '../server-monitor.js';
-import {clockInputValue,serverSettingsMarkup} from '../server-info-view.js';
+import {clockTimeSelectMarkup,serverSettingsMarkup} from '../server-info-view.js';
 import {validPrefs} from '../server-monitor-core.js';
 const NOW=1797523200000,token='f'.repeat(64),number='6564';
 const row={Name:'NA-PVE-Dragontopia6564',MapName:'Dragontopia_WP',IsOfficial:1,LastUpdated:NOW,DayTime:'104',NumPlayers:51,MaxPlayers:100,SessionID:'a'};
@@ -11,10 +11,19 @@ async function call(env,path,body={},at=NOW){const r=await monitorAPI(new Reques
 async function setup(t){const env={DB:new D1()},owner=await monitorHash(token);t.after(()=>env.DB.close());await call(env,'add');await runMonitor(env,{clock:()=>NOW,fetcher:async()=>Response.json([row])});env.DB.sql.prepare('INSERT INTO subscribers(id,endpoint,subscription,updated_at) VALUES(?,?,?,?)').run(owner,'https://push.example.test','{}',NOW);await call(env,'clock-correct',{revision:0,requestId:'11111111-1111-4111-8111-111111111111',day:104,time:'00:00'});return {env,owner}}
 const watch=env=>env.DB.sql.prepare('SELECT * FROM monitor_watches WHERE number=?').get(number);
 
-test('HH:mm text input normalizes numeric keyboard input and leaves invalid times invalid',()=>{
- for(const [input,expected] of [['0508','05:08'],['508','05:08'],['5:08','05:08'],['0000','00:00'],['2359','23:59'],[' 06:55 ','06:55'],['24:00','24:00'],['2460','2460'],['-1:00','-1:00'],['','']])assert.equal(clockInputValue(input),expected);
+test('clock correction offers 00–23 hours and 00–59 minutes without free time input',()=>{
+ const html=clockTimeSelectMarkup(),selects=[...html.matchAll(/<select name="(hour|minute)"[^>]*>([\s\S]*?)<\/select>/g)];
+ assert.equal(selects.length,2);
+ for(const [index,select] of selects.entries()){
+  assert.match(select[0],/required/);assert.match(select[2],/<option value="" disabled selected>/);
+  const values=[...select[2].matchAll(/<option value="(\d\d)">/g)].map(m=>m[1]);
+  assert.deepEqual(values,Array.from({length:index?60:24},(_,n)=>String(n).padStart(2,'0')));
+ }
  const client=readFileSync('monitor-client.js','utf8'),form=client.slice(client.indexOf('<form id="siClockForm"'),client.indexOf('</form>',client.indexOf('<form id="siClockForm"')));
- assert.match(form,/<input name="time" type="text" inputmode="numeric"/);assert.doesNotMatch(form,/type="time"/);assert.match(form,/novalidate/);
+ assert.match(form,/clockTimeSelectMarkup\(\)/);assert.doesNotMatch(form,/<input name="time"|type="time"/);assert.match(form,/novalidate/);
+ assert.match(client,/form\.elements\.hour\.value=data\.time\?\.slice\(0,2\)\|\|''/);
+ assert.match(client,/form\.elements\.minute\.value=data\.time\?\.slice\(3,5\)\|\|''/);
+ assert.match(client,/time:form\.elements\.hour\.value\+':'\+form\.elements\.minute\.value/);
 });
 
 test('each server settings screen has one notification form and one save, without a global notification shortcut',()=>{
