@@ -199,6 +199,40 @@ test('simple card fields, generic maps omit clock, Japanese schedules show date 
  assert.match(scheduleText(Date.parse('2027-01-01T00:00:00+09:00'),Date.parse('2026-12-31T23:00:00+09:00')),/01\/01/);
  const html=readFileSync('index.html','utf8');assert.match(html,/<strong>サーバー情報<\/strong><small>公式サーバーの稼働状況を確認<\/small>/);assert.doesNotMatch(html,/id="monitorDiscord"/);assert.match(html,/grid-auto-rows:1fr/);
 });
+
+test('card shows three consecutive opening/closing pairs and advances them together at closing',()=>{
+ const anchor={day:104,minute:0,at:NOW,dayMs:P.dayMs*.8},clock={known:true,anchor,validUntil:Infinity};
+ for(const [at,firstCloseDay] of [[NOW,106],[gameInstant(anchor,104,705),106],[gameInstant(anchor,105,720),106],[gameInstant(anchor,106,0),111]]){
+  const server={number:'6564',map:'Dragontopia_WP',status:'online',lastSuccessAt:at,sourceUpdatedAt:at,data:{players:51,capacity:100},clock},values=serverCardValues(server,at);
+  for(const [index,suffix] of ['', 'Next','AfterNext'].entries()){
+   const closeDay=firstCloseDay+5*index;
+   assert.equal(values['opensAt'+suffix],scheduleText(gameInstant(anchor,closeDay-2,705),at));
+   assert.equal(values['closesAt'+suffix],scheduleText(gameInstant(anchor,closeDay,0),at));
+  }
+  const event=sanctumAt(clock,at);assert.equal(values.countdown,countdownText(event.nextAt-at));
+ }
+ const markup=cardMarkup({number:'6564',map:'Dragontopia_WP'});
+ assert.equal([...markup.matchAll(/data-value="countdown"/g)].length,1);
+ assert.equal([...markup.matchAll(/data-value="(?:opensAt|closesAt)(?:Next|AfterNext)?"/g)].length,6);
+});
+
+test('future schedules follow manual phase and server rate changes without adding countdowns',()=>{
+ const anchor={day:104,minute:0,at:NOW,dayMs:P.dayMs},server={number:'6564',map:'Dragontopia_WP',status:'online',lastSuccessAt:NOW,sourceUpdatedAt:NOW,clock:{known:true,anchor,validUntil:Infinity}};
+ const before=serverCardValues(server,NOW),shifted=serverCardValues({...server,clock:{...server.clock,anchor:{...anchor,at:NOW+M}}},NOW),slower=serverCardValues({...server,clock:{...server.clock,anchor:{...anchor,dayMs:P.dayMs*1.2}}},NOW);
+ for(const suffix of ['Next','AfterNext']){
+  assert.notEqual(before['opensAt'+suffix],shifted['opensAt'+suffix]);assert.notEqual(before['closesAt'+suffix],shifted['closesAt'+suffix]);
+  assert.notEqual(before['opensAt'+suffix],slower['opensAt'+suffix]);assert.notEqual(before['closesAt'+suffix],slower['closesAt'+suffix]);
+ }
+});
+
+test('unknown, stale and offline clocks never expose future schedules; other maps have no extra rows',()=>{
+ const clock={known:true,anchor:{day:104,minute:0,at:NOW},validUntil:Infinity},server={number:'6564',map:'Dragontopia_WP',status:'online',lastSuccessAt:NOW,sourceUpdatedAt:NOW,clock};
+ for(const change of [{clock:{known:false}},{status:'offline'},{lastSuccessAt:NOW-CLOCK_FRESH-1},{metricsCurrent:false}]){
+  const values=serverCardValues({...server,...change},NOW);
+  for(const key of ['opensAt','closesAt','opensAtNext','closesAtNext','opensAtAfterNext','closesAtAfterNext'])assert.equal(values[key],'—');
+ }
+ assert.doesNotMatch(cardMarkup({...server,map:'TheIsland_WP'}),/opensAt|closesAt|countdown/);
+});
 test('default 6564 is initialized once, registered map comes from API, deleting it is persistent',async t=>{
  const env=setup(t);assert.equal((await call(env,'initialize')).status,200);assert.equal((await call(env,'list')).body.items[0].map,'Dragontopia_WP');assert.equal((await call(env,'initialize')).body.items.length,1);await call(env,'remove',{number:'6564'});assert.equal((await call(env,'initialize')).body.items.length,0);
 });
